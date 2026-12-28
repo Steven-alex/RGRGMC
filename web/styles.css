@@ -194,3 +194,45 @@ tr.clic:hover td{background:#f8fafc}
   .card[style*="padding:0"] .tabla{padding:12px}
   .graf{height:230px}
 }
+
+/* ===== Miembros: registro, perfil, carnet, eventos y avisos ===== */
+.enlace{background:none;border:0;padding:4px 0;color:var(--pri2);font-weight:600;cursor:pointer;text-decoration:underline}
+.lg-otro{margin:16px 0 0!important}
+.lg-dos{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.lg-acepta{text-align:left;align-items:flex-start;font-size:13px;color:#475569;margin-bottom:14px;line-height:1.4}
+.lg-acepta input{margin-top:3px;flex-shrink:0}
+#btnInstalar{width:100%;margin-top:14px}
+.angosto{max-width:760px;margin:0 auto}
+.pasos{margin:0;padding-left:20px;line-height:1.7}
+.avatar,.pf-foto,.cn-foto{overflow:hidden;flex-shrink:0}
+.avatar img,.pf-foto img,.cn-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.pf-foto{width:96px;height:128px;border-radius:10px;background:var(--pri-s);color:var(--pri2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:28px}
+.fila-ig{display:flex;gap:10px}.fila-ig select{flex:1;min-width:0}
+#rcCanvas{display:block;width:min(240px,70%);aspect-ratio:3/4;margin:0 auto 14px;border-radius:10px;touch-action:none;cursor:grab;background:#e2e8f0}
+input[type=range]{padding:0;border:0;accent-color:var(--pri)}
+.cn-zona{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.cn-zona > p{max-width:320px;margin:0}
+.carnet{width:100%;max-width:320px;background:#0a0a0a;color:#fff;border-radius:18px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.28);text-align:center}
+.carnet header{display:flex;align-items:center;gap:10px;text-align:left;padding:16px 18px;font-weight:700;line-height:1.2}
+.carnet header img{width:44px;height:44px;border-radius:50%}
+.cn-foto{width:138px;height:184px;margin:2px auto 14px;border-radius:12px;border:3px solid #f97316;background:#262626;color:#fb923c;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:700}
+.carnet h3{margin:0 18px;font-size:21px;line-height:1.2;overflow-wrap:anywhere}
+.carnet p{margin:4px 18px 0}.cn-cargo{color:#fdba74;font-weight:600}.cn-iglesia{color:#d4d4d4}
+.cn-estatus{display:inline-flex;align-items:center;gap:8px;margin:14px 0 18px;padding:7px 16px;border-radius:999px;background:#fff;color:#0f172a;font-weight:700}
+.cn-estatus .punto{width:10px;height:10px}
+.carnet footer{background:#fff;color:#0f172a;padding:14px 16px 10px}
+.barras{display:block;width:100%;height:62px}
+.carnet footer span{display:block;margin-top:6px;font-variant-numeric:tabular-nums;font-weight:600}
+.evento{display:flex;gap:14px;align-items:flex-start}
+.ev-fecha{width:58px;flex-shrink:0;text-align:center;background:#0a0a0a;color:#fff;border-radius:10px;padding:8px 0}
+.ev-fecha b{display:block;font-size:24px;line-height:1.1}.ev-fecha span{color:#fdba74;font-size:13px}
+.ev-info{flex:1;min-width:0}.ev-info h3{margin:0 0 2px;font-size:16px}.ev-info p{margin:8px 0;white-space:pre-line;overflow-wrap:anywhere}.ev-info .badge{margin-top:6px}
+.nv-acc{display:flex;gap:8px;flex-wrap:wrap}
+a.btn{text-decoration:none;color:var(--tx)}
+#campana{position:relative;background:none;border:0;padding:8px;cursor:pointer;color:var(--tx);display:flex;border-radius:8px}
+#campana:hover{background:#f1f5f9}
+#campana i{position:absolute;top:1px;right:0;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--err);color:#fff;font:700 11px/18px system-ui;text-align:center}
+.av{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer}
+.av.nueva{background:var(--pri-s);border-color:#fdba74}
+.av span,.av small{display:block;margin-top:2px}.av small{color:var(--mu)}
+#toast{pointer-events:none}

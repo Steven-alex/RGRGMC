@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <title>Red Global Restauración · Ruta de Discipulado</title>
 <link rel="icon" href="logo.png">
-<link rel="apple-touch-icon" href="logo.png">
+<link rel="apple-touch-icon" href="icono-192.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css">
 <script src="lib/supabase-2.121.0.js"></script>
@@ -29,6 +29,20 @@
       <div class="campo"><label>Usuario</label><input id="lgUsuario" autocomplete="username" autocapitalize="off" required></div>
       <div class="campo"><label>Clave</label><input id="lgClave" type="password" autocomplete="current-password" required></div>
       <button class="btn pri" style="width:100%;padding:11px" id="lgBtn">Entrar</button>
+      <p class="lg-otro">¿Eres nuevo? <button type="button" class="enlace" onclick="verRegistro(true)">Crea tu cuenta</button></p>
+    </form>
+    <form id="fReg" class="oculto" onsubmit="registrarme(event)">
+      <div class="lg-dos">
+        <div class="campo"><label for="rNom">Nombre</label><input id="rNom" name="nombres" autocomplete="given-name" maxlength="80" required></div>
+        <div class="campo"><label for="rApe">Apellido</label><input id="rApe" name="apellidos" autocomplete="family-name" maxlength="80" required></div>
+      </div>
+      <div class="campo"><label for="rTel">Teléfono (WhatsApp)</label><input id="rTel" name="telefono" type="tel" autocomplete="tel" maxlength="30" placeholder="0414 1234567" required></div>
+      <div class="campo"><label for="rUsu">Crea un usuario</label><input id="rUsu" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="ej: maria.perez" required></div>
+      <div class="campo"><label for="rCla">Crea una clave (mínimo 8, con letras y números)</label><input id="rCla" name="clave" type="password" autocomplete="new-password" required></div>
+      <div class="campo"><label for="rCla2">Repite la clave</label><input id="rCla2" name="repite" type="password" autocomplete="new-password" required></div>
+      <label class="check lg-acepta"><input type="checkbox" name="acepta" required><span>Acepto que la red use mis datos y mi foto para mi carnet y mi atención pastoral. Si soy menor de edad, tengo permiso de mi representante.</span></label>
+      <button class="btn pri" style="width:100%;padding:11px" id="rBtn">Crear mi cuenta</button>
+      <p class="lg-otro">¿Ya tienes cuenta? <button type="button" class="enlace" onclick="verRegistro(false)">Inicia sesión</button></p>
     </form>
     <form id="fBoot" class="oculto" onsubmit="crearPrimerAdmin(event)">
       <div class="aviso" style="text-align:left">Primer uso: crea la cuenta del administrador de la red.</div>
@@ -38,6 +52,7 @@
       <div class="campo"><label>Repite la clave</label><input id="bClave2" type="password" autocomplete="new-password" required></div>
       <button class="btn pri" style="width:100%;padding:11px" id="bBtn">Crear administrador</button>
     </form>
+    <button type="button" id="btnInstalar" class="btn oculto" onclick="instalarApp()">Instalar la app en este teléfono</button>
   </div>
 </div>
 
@@ -51,7 +66,7 @@
   <div id="velo" onclick="menuMovil(false)"></div>
   <nav id="navMovil"></nav>
   <main>
-    <div class="top"><button id="hamb" onclick="menuMovil(true)">☰</button><h2 id="titulo"></h2><div id="topAcc"></div></div>
+    <div class="top"><button id="hamb" onclick="menuMovil(true)">☰</button><h2 id="titulo"></h2><div id="topAcc"></div><button id="campana" aria-label="Avisos" onclick="verAvisos()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><i id="campanaN" class="oculto"></i></button></div>
     <section id="vista"></section>
   </main>
 </div>
@@ -67,5 +82,6 @@
 <script src="config.js"></script>
 <script src="datos.js"></script>
 <script src="app.js"></script>
+<script src="miembros.js"></script>
 </body>
 </html>

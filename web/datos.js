@@ -41,6 +41,7 @@ const COLS = {
   etapas:   ['pilar_id','nombre','descripcion','orden','lecciones','activo'],
   perfiles: ['nombre','descripcion','color','orden','etapa_requerida_id','criterio','activo'],
   hitos:    ['nombre','orden','activo'],
+  eventos:  ['titulo','descripcion','fecha','hora','lugar','iglesia_id','publicado'],
   personas: ['iglesia_id','nombres','apellidos','cedula','sexo','fecha_nacimiento','telefono','email','direccion','fecha_ingreso','discipulador_id','perfil_id','perfil_manual','estado','notas']
 };
 // Convierte el objeto del formulario (camelCase) a una fila de la tabla (snake_case)
@@ -52,7 +53,7 @@ function fila(o, columnas){
     if (typeof v === 'string') v = v.trim();
     if (c === 'orden') v = Number(v) || 0;
     else if (c === 'lecciones') v = (v === '' || v === null) ? null : Number(v);
-    else if (v === '' && (/_id$/.test(c) || /^fecha/.test(c))) v = null;
+    else if (v === '' && (/_id$/.test(c) || /^fecha/.test(c) || c === 'hora')) v = null;
     r[c] = v;
   });
   return r;
@@ -81,6 +82,9 @@ async function todos(tabla, cols, filtrar){
   }
   return camel(out);
 }
+
+const faltaSQL = e => /Could not find the|does not exist|schema cache/i.test(e.message || '') ? new Error('Falta ejecutar 03-miembros.sql en Supabase') : fallo(e);
+async function rpc(fn, args){ const { data, error } = await sb.rpc(fn, args); if (error) throw faltaSQL(error); return data; }
 
 async function funcionUsuarios(accion, d){
   const { data, error } = await sb.functions.invoke('admin-usuarios', { body: { accion, ...d } });
@@ -170,6 +174,11 @@ const ACC = {
   async logout(){ await sb.auth.signOut({ scope: 'local' }); YO = null; invalidar(); return true; },
   async hayUsuarios(){ return await q(sb.rpc('hay_usuarios')); },
   async crearAdmin(d){ await funcionUsuarios('bootstrap', d); return ACC.login({ usuario: d.usuario, clave: d.clave }); },
+  async registrar(d){
+    if (d.clave !== d.repite) throw new Error('Las claves no coinciden');
+    await funcionUsuarios('registrar', d);
+    return ACC.login({ usuario: d.usuario, clave: d.clave });
+  },
   async cambiarClave(d){
     const { error } = await sb.auth.signInWithPassword({ email: YO.usuario + '@' + DOMINIO, password: d.actual || '' });
     if (error) throw new Error('La clave actual no es correcta');
@@ -199,7 +208,7 @@ const ACC = {
   async listarUsuarios(){
     exigir('ADMIN', 'PASTOR');
     let us = await todos('usuarios');
-    if (YO.rol === 'PASTOR') us = us.filter(x => x.iglesiaId === YO.iglesiaId && (x.rol === 'LIDER' || x.id === YO.id));
+    if (YO.rol === 'PASTOR') us = us.filter(x => x.iglesiaId === YO.iglesiaId && (x.rol === 'LIDER' || x.rol === 'MIEMBRO' || x.id === YO.id));
     const m = mapas(await personasVisibles());
     return us.map(x => Object.assign(publico(x), {
       activo: x.activo === true, ultimoAcceso: x.ultimoAcceso,
@@ -208,6 +217,72 @@ const ACC = {
     })).sort((a, b) => String(a.nombre).localeCompare(b.nombre, 'es'));
   },
   async guardarUsuario(d){ exigir('ADMIN', 'PASTOR'); await funcionUsuarios('guardar', d); return ACC.listarUsuarios(); },
+
+  /* ----- mi perfil y carnet ----- */
+  async miFicha(){ return rpc('mi_ficha'); },
+  async guardarMiPerfil(d){ const f = await rpc('guardar_mi_perfil', { d }); await cargarYo(); invalidar(); return f; },
+  async crearMiFicha(){ const f = await rpc('crear_mi_ficha'); await cargarYo(); invalidar(); return f; },
+  async iglesiasPublicas(){ return rpc('iglesias_publicas'); },
+  async elegirIglesia(d){ const f = await rpc('elegir_iglesia', { ig: d.id }); await cargarYo(); return f; },
+  async subirFoto(d){
+    const nombre = d.personaId + '.jpg';
+    const { error } = await sb.storage.from('fotos').upload(nombre, d.blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' });
+    if (error) throw /bucket/i.test(error.message) ? new Error('Falta ejecutar 03-miembros.sql en Supabase') : fallo(error);
+    await rpc('marcar_foto', { pid: d.personaId });
+    invalidar();
+    return true;
+  },
+  async foto(d){
+    const { data, error } = await sb.storage.from('fotos').download(d.personaId + '.jpg');
+    if (error) throw fallo(error);
+    return data;
+  },
+
+  /* ----- avisos ----- */
+  async notificaciones(){ return camel(await q(sb.from('notificaciones').select('*').order('id', { ascending: false }).limit(40))); },
+  async leerNotificaciones(d){ await q(sb.from('notificaciones').update({ leida: true }).in('id', d.ids)); return true; },
+
+  /* ----- personas nuevas por atender ----- */
+  async listarNuevos(){
+    exigir('ADMIN', 'SUPERVISOR', 'PASTOR');
+    invalidar();
+    const todas = await personasVisibles(), m = mapas(todas);
+    if (todas.length && todas[0].atendida === undefined) throw new Error('Falta ejecutar 03-miembros.sql en Supabase');
+    const us = YO.rol === 'SUPERVISOR' ? [] : await todos('usuarios', 'id,persona_id,rol,activo');
+    const lideres = new Set(us.filter(u => u.activo && u.personaId && (u.rol === 'LIDER' || u.rol === 'PASTOR')).map(u => u.personaId));
+    const nuevos = todas.filter(p => p.atendida === false).map(p => enriquecer(p, m)).sort((a, b) => a.creado < b.creado ? 1 : -1);
+    const igs = new Set(nuevos.map(p => p.iglesiaId));
+    const equipo = todas.filter(p => igs.has(p.iglesiaId) && p.atendida !== false && p.estado !== 'Inactivo')
+      .map(p => ({ id: p.id, nombre: nombreDe(p), iglesiaId: p.iglesiaId, lider: lideres.has(p.id), origen: p.origen }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    return { nuevos, equipo };
+  },
+  async asignarNuevo(d){ await rpc('asignar_nuevo', { pid: d.id, lider: d.liderId, etapa: d.etapaId || null }); invalidar(); return true; },
+  async rechazarNuevo(d){ await rpc('rechazar_nuevo', { pid: d.id }); invalidar(); return true; },
+  async vincularFicha(d){ await rpc('vincular_ficha', { nueva: d.id, existente: d.existenteId }); invalidar(); return true; },
+
+  /* ----- eventos ----- */
+  async eventos(d){
+    let x = sb.from('eventos').select('*').limit(100);
+    x = d.pasados ? x.lt('fecha', hoy()).order('fecha', { ascending: false }) : x.gte('fecha', hoy()).order('fecha').order('hora', { nullsFirst: true });
+    const { data, error } = await x;
+    if (error) throw faltaSQL(error);
+    const igs = mapaDe(await rpc('iglesias_publicas'));
+    return camel(data).map(e => Object.assign(e, {
+      iglesiaNombre: e.iglesiaId ? (igs[e.iglesiaId] || {}).nombre || '' : 'Toda la red',
+      editable: YO.rol === 'ADMIN' || (YO.rol === 'PASTOR' && e.iglesiaId === YO.iglesiaId)
+    }));
+  },
+  async guardarEvento(d){
+    exigir('ADMIN', 'PASTOR');
+    const f = fila(d, COLS.eventos);
+    if (!f.titulo) throw new Error('El título es obligatorio');
+    if (!f.fecha) throw new Error('La fecha es obligatoria');
+    if (YO.rol === 'PASTOR') f.iglesia_id = YO.iglesiaId;
+    if (d.id) await q(sb.from('eventos').update(f).eq('id', d.id)); else await q(sb.from('eventos').insert(f));
+    return true;
+  },
+  async eliminarEvento(d){ await q(sb.from('eventos').delete().eq('id', d.id)); return true; },
 
   /* ----- seguridad (solo admin) ----- */
   async bitacora(d){
@@ -221,7 +296,7 @@ const ACC = {
   },
   async respaldo(){
     exigir('ADMIN');
-    const tablas = ['zonas','iglesias','pilares','etapas','perfiles','hitos','personas','usuarios','avances','asistencias','hitos_persona'];
+    const tablas = ['zonas','iglesias','pilares','etapas','perfiles','hitos','personas','usuarios','avances','asistencias','hitos_persona','eventos'];
     const r = { generado: new Date().toISOString(), tablas: {} };
     for (const t of tablas) r.tablas[t] = await todos(t);
     return r;
@@ -240,7 +315,7 @@ const ACC = {
     if (d.estado) ps = ps.filter(p => (p.estado || 'Activo') === d.estado);
     if (d.discipuladorId) ps = ps.filter(p => p.discipuladorId === d.discipuladorId);
     const t = txt(d.texto).toLowerCase();
-    if (t) ps = ps.filter(p => [p.nombres, p.apellidos, p.cedula, p.telefono, p.email].join(' ').toLowerCase().includes(t));
+    if (t) ps = ps.filter(p => [p.nombres, p.apellidos, p.cedula, p.telefono, p.email, p.codigo].join(' ').toLowerCase().includes(t));
     return ps.map(p => enriquecer(p, m)).sort(porNombreD);
   },
   async opcionesPersonas(d){
@@ -353,7 +428,8 @@ const ACC = {
   /* ----- estadísticas ----- */
   async estadisticas(d){
     const todas = await personasVisibles();
-    let ps = sinMiPersona(todas);
+    // Quienes se registraron y nadie ha atendido aún no cuentan en las estadísticas
+    let ps = sinMiPersona(todas).filter(p => p.atendida !== false && p.iglesiaId);
     const iglMap = mapaDe(CFG.iglesias);
     if (d.zonaId) ps = ps.filter(p => (iglMap[p.iglesiaId] || {}).zonaId === d.zonaId);
     if (d.iglesiaId) ps = ps.filter(p => p.iglesiaId === d.iglesiaId);

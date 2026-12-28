@@ -4,12 +4,15 @@
 //  de Supabase, por eso no puede ir en la página web).
 //  Acciones:
 //    bootstrap -> crea el primer administrador (solo si no hay usuarios)
+//    registrar -> una persona crea su propia cuenta de MIEMBRO (sin cargo ni acceso a datos)
 //    guardar   -> crea o edita un usuario (admin: todos; pastor: líderes de su iglesia)
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DOMINIO = Deno.env.get("DOMINIO_USUARIOS") ?? "rgr.local";
-const ROLES = ["ADMIN", "SUPERVISOR", "PASTOR", "LIDER"];
+const ROLES = ["ADMIN", "SUPERVISOR", "PASTOR", "LIDER", "MIEMBRO"];
+// Registros permitidos por hora: por conexión (alcanza para un evento con el mismo wifi) y en total
+const MAX_POR_CONEXION = 60, MAX_TOTAL = 500;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -61,6 +64,49 @@ Deno.serve(async (req) => {
       return responder({ ok: true });
     }
 
+    /* ---------- Registro abierto de miembros ---------- */
+    if (d.accion === "registrar") {
+      const usuario = txt(d.usuario).toLowerCase();
+      const clave = String(d.clave ?? "");
+      const nombres = txt(d.nombres).slice(0, 80), apellidos = txt(d.apellidos).slice(0, 80);
+      if (!nombres || !apellidos) throw new Error("Escribe tu nombre y apellido");
+      if (d.acepta !== true) throw new Error("Debes aceptar el uso de tus datos");
+      validarUsuario(usuario);
+      if (usuario.length > 40) throw new Error("El usuario es demasiado largo");
+      validarClave(clave, usuario);
+
+      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "desconocida";
+      const huella = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rgr|" + ip));
+      const origen = Array.from(new Uint8Array(huella)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const desde = new Date(Date.now() - 3600_000).toISOString();
+      await sb.from("registros_intentos").delete().lt("fecha", desde);
+      const total = await sb.from("registros_intentos").select("id", { count: "exact", head: true });
+      const mios = await sb.from("registros_intentos").select("id", { count: "exact", head: true }).eq("origen", origen);
+      if (total.error || mios.error) throw new Error("El registro no está disponible en este momento");
+      if ((mios.count ?? 0) >= MAX_POR_CONEXION || (total.count ?? 0) >= MAX_TOTAL) {
+        throw new Error("Hay demasiados registros en este momento. Intenta dentro de una hora");
+      }
+      await sb.from("registros_intentos").insert({ origen });
+
+      const { data: repetido } = await sb.from("usuarios").select("id").eq("usuario", usuario).maybeSingle();
+      if (repetido) throw new Error("Ese usuario ya existe. Prueba con otro");
+      const { data: creado, error: e1 } = await sb.auth.admin.createUser({ email: correo(usuario), password: clave, email_confirm: true });
+      if (e1) throw e1;
+      const { data: per, error: e2 } = await sb.from("personas")
+        .insert({ nombres, apellidos, telefono: txt(d.telefono).slice(0, 30), origen: "app" }).select("id").single();
+      if (e2) { await sb.auth.admin.deleteUser(creado.user.id); throw e2; }
+      const { error: e3 } = await sb.from("usuarios").insert({
+        id: creado.user.id, usuario, nombre: `${nombres} ${apellidos}`, rol: "MIEMBRO", persona_id: per.id,
+        activo: true, debe_cambiar: false, modificado_por: creado.user.id,
+      });
+      if (e3) {
+        await sb.from("personas").delete().eq("id", per.id);
+        await sb.auth.admin.deleteUser(creado.user.id);
+        throw e3;
+      }
+      return responder({ ok: true });
+    }
+
     /* ---------- Quién llama ---------- */
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: quien } = await sb.auth.getUser(token);
@@ -88,8 +134,8 @@ Deno.serve(async (req) => {
 
     let rol = d.rol, iglesia_id = d.iglesiaId || null, zona_id = d.zonaId || null;
     if (yo.rol === "PASTOR") {
-      if (ex && (ex.iglesia_id !== yo.iglesia_id || (ex.rol !== "LIDER" && ex.id !== yo.id))) throw new Error("No puedes editar este usuario");
-      rol = ex && ex.id === yo.id ? "PASTOR" : "LIDER";
+      if (ex && (ex.iglesia_id !== yo.iglesia_id || (!["LIDER", "MIEMBRO"].includes(ex.rol) && ex.id !== yo.id))) throw new Error("No puedes editar este usuario");
+      rol = ex && ex.id === yo.id ? "PASTOR" : d.rol === "MIEMBRO" ? "MIEMBRO" : "LIDER";
       iglesia_id = yo.iglesia_id;
       zona_id = null;
     }
@@ -106,8 +152,16 @@ Deno.serve(async (req) => {
     if (clave) validarClave(clave, usuario);
 
     // La ficha vinculada decide qué red ve un líder: debe ser de su misma iglesia
-    const persona_id = rol === "PASTOR" || rol === "LIDER" ? d.personaId || null : null;
-    if (persona_id) {
+    // Un miembro o un cargo de red conservan la ficha que ya tenían
+    const conserva = ex && (ex.rol === "MIEMBRO" || ["ADMIN", "SUPERVISOR"].includes(rol));
+    const persona_id = d.personaId || (conserva ? ex!.persona_id : null);
+    if (rol === "MIEMBRO") {
+      zona_id = null;
+      if (!persona_id) throw new Error("Elige la ficha de esta persona");
+      const { data: per } = await sb.from("personas").select("iglesia_id").eq("id", persona_id).maybeSingle();
+      if (!per || (yo.rol === "PASTOR" && per.iglesia_id !== yo.iglesia_id)) throw new Error("La persona vinculada debe ser de la misma iglesia");
+      iglesia_id = per.iglesia_id;
+    } else if (persona_id && iglesia_id) {
       const { data: per } = await sb.from("personas").select("iglesia_id").eq("id", persona_id).maybeSingle();
       if (!per || per.iglesia_id !== iglesia_id) throw new Error("La persona vinculada debe ser de la misma iglesia");
     }

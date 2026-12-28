@@ -1,0 +1,318 @@
+/* Red Global Restauración — registro, eventos, perfil, carnet, avisos y personas nuevas */
+
+/* =========================================================
+   REGISTRO E INSTALACIÓN
+   ========================================================= */
+function verRegistro(si){
+  $('#fReg').classList.toggle('oculto', !si); $('#fLogin').classList.toggle('oculto', si);
+  $(si ? '#rNom' : '#lgUsuario').focus();
+}
+async function registrarme(ev){
+  ev.preventDefault();
+  const d = leerForm('fReg'), b = $('#rBtn');
+  if (d.clave !== d.repite) return toast('Las claves no coinciden', 'err');
+  b.disabled = true; b.textContent = 'Creando tu cuenta…';
+  try {
+    const r = await api('registrar', d);
+    $('#fReg').reset(); entrar(r); toast('¡Te damos la bienvenida!', 'ok');
+  } catch(e){ err(e); } finally { b.disabled = false; b.textContent = 'Crear mi cuenta'; }
+}
+
+let _instalar = null;
+const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function mostrarInstalar(){ $('#btnInstalar').classList.toggle('oculto', instalada() || !(_instalar || esIOS())); }
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); _instalar = e; mostrarInstalar(); });
+addEventListener('appinstalled', () => { _instalar = null; mostrarInstalar(); });
+async function instalarApp(){
+  if (_instalar){ _instalar.prompt(); await _instalar.userChoice; _instalar = null; return mostrarInstalar(); }
+  abrirModal('Instalar la app', esIOS()
+    ? '<ol class="pasos"><li>Abre esta página en <b>Safari</b>.</li><li>Toca el botón <b>Compartir</b> (el cuadrito con la flecha hacia arriba).</li><li>Elige <b>Agregar a inicio</b> y confirma.</li></ol>'
+    : '<ol class="pasos"><li>Abre esta página en <b>Chrome</b>.</li><li>Toca el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</li></ol>');
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* =========================================================
+   FOTOS (privadas: se descargan con la sesión)
+   ========================================================= */
+const _fotos = {};
+async function urlFoto(id, version){
+  const k = id + '|' + version;
+  if (!_fotos[k]) _fotos[k] = ACC.foto({ personaId:id }).then(b => URL.createObjectURL(b)).catch(() => { delete _fotos[k]; return ''; });
+  return _fotos[k];
+}
+// Rellena todo elemento con data-foto="id de persona"
+function cargarFotos(){
+  document.querySelectorAll('[data-foto]:not([data-ok])').forEach(async el => {
+    el.setAttribute('data-ok', '1');
+    if (!el.dataset.foto) return;
+    const u = await urlFoto(el.dataset.foto, el.dataset.ver);
+    if (u){ const i = new Image(); i.src = u; i.alt = ''; el.textContent = ''; el.appendChild(i); }
+  });
+}
+new MutationObserver(cargarFotos).observe($('#vista'), { childList:true, subtree:true });
+
+// Recorte tipo carnet (3:4): se arrastra y se acerca; la foto sale liviana y sin datos de ubicación
+const FOTO_W = 450, FOTO_H = 600;
+let _rec = null;
+function elegirFoto(personaId, listo){
+  const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
+  i.onchange = () => {
+    if (!i.files[0]) return;
+    const img = new Image(), u = URL.createObjectURL(i.files[0]);
+    img.onload = () => { URL.revokeObjectURL(u); abrirRecorte(img, personaId, listo); };
+    img.onerror = () => { URL.revokeObjectURL(u); toast('No se pudo abrir esa foto. Prueba con otra en JPG o PNG', 'err'); };
+    img.src = u;
+  };
+  i.click();
+}
+function abrirRecorte(img, personaId, listo){
+  abrirModal('Tu foto tipo carnet', `<p class="mu" style="margin-top:0">Mueve la foto con el dedo y acércala hasta que tu cara quede centrada.</p>
+    <canvas id="rcCanvas" width="${FOTO_W}" height="${FOTO_H}" aria-label="Vista previa de la foto"></canvas>
+    ${campo('Acercar', '<input type="range" id="rcZoom" min="1" max="4" step="0.01" value="1">')}
+    <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" id="rcOk">Usar esta foto</button></div>`);
+  const base = Math.max(FOTO_W / img.naturalWidth, FOTO_H / img.naturalHeight);
+  _rec = { img, z:1, x:0, y:0 };
+  const c = $('#rcCanvas'), g = c.getContext('2d');
+  const pintar = () => {
+    const e = base * _rec.z, w = img.naturalWidth * e, h = img.naturalHeight * e;
+    const mx = (w - FOTO_W) / 2, my = (h - FOTO_H) / 2;
+    _rec.x = Math.max(-mx, Math.min(mx, _rec.x)); _rec.y = Math.max(-my, Math.min(my, _rec.y));
+    g.fillStyle = '#fff'; g.fillRect(0, 0, FOTO_W, FOTO_H);
+    g.drawImage(img, (FOTO_W - w) / 2 + _rec.x, (FOTO_H - h) / 2 + _rec.y, w, h);
+  };
+  $('#rcZoom').oninput = ev => { const z = Number(ev.target.value); _rec.x *= z / _rec.z; _rec.y *= z / _rec.z; _rec.z = z; pintar(); };
+  c.onpointerdown = ev => { c.setPointerCapture(ev.pointerId); _rec.p = [ev.clientX, ev.clientY]; };
+  c.onpointermove = ev => {
+    if (!_rec.p) return;
+    const k = FOTO_W / c.getBoundingClientRect().width;
+    _rec.x += (ev.clientX - _rec.p[0]) * k; _rec.y += (ev.clientY - _rec.p[1]) * k; _rec.p = [ev.clientX, ev.clientY]; pintar();
+  };
+  c.onpointerup = c.onpointercancel = () => { _rec.p = null; };
+  $('#rcOk').onclick = ev => conBoton(ev.target, async () => {
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    await api('subirFoto', { personaId, blob });
+    cerrarModal(); toast('Foto guardada', 'ok'); listo();
+  });
+  pintar();
+}
+
+/* =========================================================
+   CARNET
+   ========================================================= */
+// Código de barras Code 128 (juego B), dibujado como SVG
+const C128 = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+function codigoBarras(t){
+  const v = [104, ...[...t].map(c => c.charCodeAt(0) - 32)];
+  v.push(v.reduce((s, x, i) => s + x * Math.max(i, 1), 0) % 103, 106);
+  let x = 10, r = '';
+  v.forEach(n => [...C128[n]].forEach((w, i) => { if (i % 2 === 0) r += `M${x} 0h${w}v40h-${w}z`; x += Number(w); }));
+  return `<svg class="barras" viewBox="0 0 ${x + 10} 40" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras ${esc(t)}"><path d="${r}" fill="#000"/></svg>`;
+}
+function htmlCarnet(f){
+  const cargo = ['ADMIN','SUPERVISOR','PASTOR','LIDER'].includes(S.u.rol) ? ROL_TXT[S.u.rol] : '';
+  return `<article class="carnet">
+    <header><img src="logo.png" alt=""><div>Red Global<br>Restauración</div></header>
+    <div class="cn-foto" data-foto="${f.fotoEn ? esc(f.id) : ''}" data-ver="${esc(f.fotoEn||'')}">${esc(iniciales(f.nombres+' '+f.apellidos))}</div>
+    <h3>${esc((f.nombres+' '+f.apellidos).trim())}</h3>
+    ${cargo ? `<p class="cn-cargo">${esc(cargo)}</p>` : ''}
+    <p class="cn-iglesia">${esc(f.iglesia || 'Sin iglesia asignada')}</p>
+    <div class="cn-estatus"><span class="punto" style="background:${esc(f.perfilColor||'#64748b')}"></span>${esc(f.perfil || 'Visitante')}</div>
+    <footer>${codigoBarras(f.codigo)}<span>${esc(f.codigo)}</span></footer>
+  </article>`;
+}
+const sinFicha = () => `<div class="card vacio"><p>Tu usuario todavía no tiene ficha.</p>${esRol('LIDER','MIEMBRO') ? '<p>Pide a tu pastor que la vincule desde Usuarios.</p>' : '<button class="btn pri" onclick="crearFichaPropia(this)">Crear mi ficha y carnet</button>'}</div>`;
+async function crearFichaPropia(btn){ const v = S.vista; await conBoton(btn, async () => { await api('crearMiFicha'); ir(v); }); }
+async function vCarnet(){
+  titulo('Mi carnet'); cargando();
+  try {
+    const f = await api('miFicha');
+    if (S.vista !== 'carnet') return;
+    if (!f) return void ($('#vista').innerHTML = sinFicha());
+    S.mi = f;
+    $('#vista').innerHTML = `<div class="cn-zona">${htmlCarnet(f)}
+      ${f.fotoEn ? '' : `<button class="btn pri" onclick="elegirFoto('${f.id}', vCarnet)">Poner mi foto</button>`}
+      <p class="mu">Muestra este código para que te identifiquen. Tu estatus cambia solo a medida que avanzas en la ruta.</p></div>`;
+  } catch(e){ fallaVista(e); }
+}
+function fallaVista(e){ $('#vista').innerHTML = `<div class="card vacio">${esc(e.message)}</div>`; }
+
+/* =========================================================
+   MI PERFIL
+   ========================================================= */
+async function vCuenta(){
+  titulo('Mi perfil');
+  const clave = `<div class="card"><h3>Cambiar mi clave</h3>
+    ${S.u.debeCambiar ? '<div class="aviso">Por seguridad, cambia tu clave antes de continuar.</div>' : ''}
+    <p class="mu" style="margin-top:-6px">Usuario: <b>${esc(S.u.usuario)}</b> · ${ROL_TXT[S.u.rol]}</p>
+    <form id="fCl" onsubmit="return false">
+      ${campo('Clave actual', `<input type="password" name="actual" autocomplete="current-password">`)}
+      ${campo('Nueva clave', `<input type="password" name="nueva" autocomplete="new-password">`)}
+      ${campo('Repite la nueva clave', `<input type="password" name="repite" autocomplete="new-password">`)}
+      <button class="btn pri" onclick="cambiarClave(this)">Cambiar clave</button>
+    </form></div>`;
+  if (S.u.debeCambiar) return void ($('#vista').innerHTML = `<div class="angosto">${clave}</div>`);
+  cargando();
+  let f = null, igs = [], falla = '';
+  try { f = await api('miFicha'); if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas'); } catch(e){ falla = e.message; }
+  if (S.vista !== 'cuenta') return;
+  const instalar = instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`;
+  if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
+  S.mi = f;
+  $('#vista').innerHTML = `<div class="angosto">
+    <div class="card"><div class="ficha-cab">
+      <div class="pf-foto" data-foto="${f.fotoEn ? esc(f.id) : ''}" data-ver="${esc(f.fotoEn||'')}">${esc(iniciales(f.nombres+' '+f.apellidos))}</div>
+      <div style="flex:1;min-width:160px"><h2>${esc((f.nombres+' '+f.apellidos).trim())}</h2>
+        <div class="mu">${esc(f.codigo)}</div>
+        <div style="margin:8px 0"><span class="badge"><span class="punto" style="background:${esc(f.perfilColor||'#64748b')}"></span>${esc(f.perfil||'Visitante')}</span></div>
+        <button class="btn sm" onclick="elegirFoto('${f.id}', vCuenta)">${f.fotoEn ? 'Cambiar foto' : 'Poner mi foto'}</button></div>
+    </div></div>
+    <div class="card"><h3>Mi iglesia</h3>${f.puedeCambiarIglesia ? `
+      ${f.iglesiaId ? '<p class="mu" style="margin-top:0">Avisamos al pastor. Pronto te asignarán a alguien que te acompañe.</p>' : '<p class="mu" style="margin-top:0">Elige a cuál asistes y avisaremos a su pastor para que te reciba.</p>'}
+      ${igs.length ? `<div class="fila-ig"><select id="miIg" aria-label="Mi iglesia">${igs.map(i=>`<option value="${esc(i.id)}" ${i.id===f.iglesiaId?'selected':''}>${esc(i.nombre)}${i.ciudad?' · '+esc(i.ciudad):''}</option>`).join('')}</select><button class="btn pri" onclick="guardarMiIglesia(this)">${f.iglesiaId?'Cambiar':'Asisto aquí'}</button></div>` : '<p class="mu">Todavía no hay iglesias registradas.</p>'}`
+      : `<p style="margin:0"><b>${esc(f.iglesia||'Sin iglesia')}</b></p><p class="mu" style="margin:4px 0 0">${f.lider ? 'Te acompaña '+esc(f.lider)+'.' : ''}${f.etapa ? ' Vas por '+esc(f.pilar)+' · '+esc(f.etapa)+'.' : ''}${esRol('MIEMBRO')?' Para cambiar de iglesia habla con tu pastor.':''}</p>`}</div>
+    <div class="card"><h3>Mis datos</h3><form id="fMi" onsubmit="return false"><div class="rejilla">
+      ${campo('Nombres *', `<input name="nombres" maxlength="80" value="${esc(f.nombres)}">`)}
+      ${campo('Apellidos', `<input name="apellidos" maxlength="80" value="${esc(f.apellidos)}">`)}
+      ${campo('Cédula', `<input name="cedula" maxlength="20" value="${esc(f.cedula)}">`)}
+      ${campo('Fecha de nacimiento', `<input type="date" name="fechaNacimiento" max="${hoyISO()}" value="${esc(f.fechaNacimiento)}">`)}
+      ${campo('Sexo', `<select name="sexo"><option value="">—</option>${['Masculino','Femenino'].map(x=>`<option ${f.sexo===x?'selected':''}>${x}</option>`).join('')}</select>`)}
+      ${campo('Teléfono (WhatsApp)', `<input type="tel" name="telefono" maxlength="30" value="${esc(f.telefono)}">`)}
+      ${campo('Correo', `<input type="email" name="email" maxlength="120" value="${esc(f.email)}">`)}
+      ${campo('Dirección', `<input name="direccion" maxlength="250" value="${esc(f.direccion)}">`, true)}
+    </div><button class="btn pri" onclick="guardarMisDatos(this)">Guardar mis datos</button></form></div>
+    ${clave}${instalar}</div>`;
+}
+async function guardarMisDatos(btn){
+  await conBoton(btn, async () => { const f = await api('guardarMiPerfil', leerForm('fMi')); S.u.nombre = (f.nombres+' '+f.apellidos).trim(); $('#yoNombre').textContent = S.u.nombre; toast('Datos guardados','ok'); vCuenta(); });
+}
+async function guardarMiIglesia(btn){
+  await conBoton(btn, async () => { await api('elegirIglesia', { id: $('#miIg').value }); toast('Listo, avisamos al pastor','ok'); vCuenta(); });
+}
+
+/* =========================================================
+   EVENTOS
+   ========================================================= */
+let EVENTOS = [], EV_PASADOS = false;
+const fHora = h => { if (!h) return ''; const [a,b] = h.split(':').map(Number); return ((a%12)||12)+':'+String(b).padStart(2,'0')+(a<12?' a. m.':' p. m.'); };
+async function vEventos(){
+  titulo('Eventos');
+  const edita = esRol('ADMIN','PASTOR');
+  if (edita) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formEvento()">+ Evento</button>`;
+  cargando();
+  try {
+    const [evs, f] = await Promise.all([api('eventos', { pasados: EV_PASADOS }), esRol('MIEMBRO') ? api('miFicha') : null]);
+    if (S.vista !== 'eventos') return;
+    EVENTOS = evs;
+    const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto'].filter(Boolean) : [];
+    $('#vista').innerHTML = `<div class="angosto">
+      ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(' y ')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
+      ${edita ? `<div class="tabs" style="margin-top:0"><a class="${EV_PASADOS?'':'activo'}" onclick="EV_PASADOS=false;vEventos()">Próximos</a><a class="${EV_PASADOS?'activo':''}" onclick="EV_PASADOS=true;vEventos()">Pasados</a></div>` : ''}
+      ${evs.length ? evs.map(e => { const [, m, d] = e.fecha.split('-'); const dia = new Date(e.fecha+'T12:00').toLocaleDateString('es',{weekday:'long'});
+        return `<article class="card evento"><div class="ev-fecha"><b>${Number(d)}</b><span>${MESES[Number(m)-1]}</span></div>
+          <div class="ev-info"><h3>${esc(e.titulo)}${e.publicado?'':' <span class="badge">Borrador</span>'}</h3>
+          <div class="mu">${esc(dia[0].toUpperCase()+dia.slice(1))}${e.hora?', '+fHora(e.hora):''}${e.lugar?' · '+esc(e.lugar):''}</div>
+          ${e.descripcion?`<p>${esc(e.descripcion)}</p>`:''}<span class="badge">${esc(e.iglesiaNombre)}</span></div>
+          ${e.editable?`<button class="btn sm" onclick="formEvento('${e.id}')">Editar</button>`:''}</article>`; }).join('')
+      : `<div class="card vacio">${EV_PASADOS ? 'No hay eventos pasados.' : edita ? 'No hay eventos próximos. Crea el primero con “+ Evento”.' : 'No hay eventos próximos. Vuelve pronto.'}</div>`}</div>`;
+  } catch(e){ fallaVista(e); }
+}
+function formEvento(id){
+  const e = EVENTOS.find(x => x.id === id) || { fecha:'', publicado:true };
+  abrirModal(id ? 'Editar evento' : 'Nuevo evento', `<form id="fEv" onsubmit="return false"><div class="rejilla">
+    ${campo('Título *', `<input name="titulo" maxlength="120" value="${esc(e.titulo)}">`, true)}
+    ${campo('Fecha *', `<input type="date" name="fecha" value="${esc(e.fecha)}">`)}
+    ${campo('Hora', `<input type="time" name="hora" value="${esc((e.hora||'').slice(0,5))}">`)}
+    ${campo('Lugar', `<input name="lugar" maxlength="160" value="${esc(e.lugar)}">`)}
+    ${esRol('ADMIN') ? campo('Organiza', `<select name="iglesiaId">${opts(iglesiasAct(), e.iglesiaId, 'Toda la red')}</select>`) : ''}
+    ${campo('Descripción', `<textarea name="descripcion" rows="4" maxlength="2000">${esc(e.descripcion)}</textarea>`, true)}</div>
+    <label class="check"><input type="checkbox" name="publicado" ${e.publicado?'checked':''}> Publicado: lo ven todas las personas de la red</label>
+    <div class="modal-pie">${id?`<button class="btn peligro" onclick="borrarEvento('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarEvento(this,'${id||''}')">Guardar</button></div></form>`);
+}
+async function guardarEvento(btn, id){ const d = leerForm('fEv'); d.id = id; await conBoton(btn, async () => { await api('guardarEvento', d); cerrarModal(); toast('Evento guardado','ok'); vEventos(); }); }
+async function borrarEvento(id){ if (!confirm('¿Eliminar este evento? No se puede deshacer.')) return; try { await api('eliminarEvento', { id }); cerrarModal(); toast('Evento eliminado'); vEventos(); } catch(e){ err(e); } }
+
+/* =========================================================
+   PERSONAS NUEVAS POR ATENDER
+   ========================================================= */
+// 0414-1234567 → 584141234567 (si no trae código de país se asume Venezuela)
+function enlaceWhatsApp(t, texto){
+  let n = String(t||'').replace(/[^\d+]/g, '');
+  if (n[0] === '+') n = n.slice(1); else if (n.startsWith('00')) n = n.slice(2); else if (n[0] === '0') n = '58' + n.slice(1); else if (n.length === 10) n = '58' + n;
+  return n.length >= 10 ? 'https://wa.me/' + n + '?text=' + encodeURIComponent(texto) : '';
+}
+async function vNuevos(){
+  titulo('Personas nuevas'); cargando();
+  try {
+    const { nuevos, equipo } = await api('listarNuevos');
+    if (S.vista !== 'nuevos') return;
+    const primera = pilaresAct().flatMap(p => etapasDe(p.id))[0];
+    $('#vista').innerHTML = `<div class="angosto">${nuevos.length ? nuevos.map(p => {
+      const eq = equipo.filter(x => x.iglesiaId === p.iglesiaId), op = l => l.map(x => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('');
+      const li = eq.filter(x => x.lider), ot = eq.filter(x => !x.lider), wa = enlaceWhatsApp(p.telefono, `Hola ${p.nombres}, te damos la bienvenida a ${p.iglesiaNombre}.`);
+      return `<article class="card nuevo" data-id="${esc(p.id)}"><div class="ficha-cab">
+          <div class="avatar" data-foto="${p.fotoEn ? esc(p.id) : ''}" data-ver="${esc(p.fotoEn||'')}">${esc(iniciales(p.nombreCompleto))}</div>
+          <div style="flex:1;min-width:150px"><h3 style="margin:0">${esc(p.nombreCompleto)}</h3><div class="mu">${esc(p.iglesiaNombre)} · se registró el ${fFecha(new Date(p.creado).toLocaleDateString('sv'))}</div></div>
+          ${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : esc(p.telefono)}</div>
+        <div class="rejilla" style="margin-top:14px">
+          ${campo('Quién la atenderá *', `<select class="nLider"><option value="">Elige…</option>${li.length?`<optgroup label="Líderes y pastores">${op(li)}</optgroup>`:''}${ot.length?`<optgroup label="Otras personas de la iglesia">${op(ot)}</optgroup>`:''}</select>`)}
+          ${campo('Nivel del tren de discipulado', `<select class="nEtapa">${optsEtapas(primera && primera.id, 'Todavía ninguno (Visitante)')}</select>`)}</div>
+        ${eq.length ? '' : '<p class="mu" style="margin-top:0">Esta iglesia aún no tiene personas cargadas. Registra primero al líder en Discípulos.</p>'}
+        <div class="nv-acc"><button class="btn pri" onclick="asignarNuevo(this)">Asignar</button>
+          <button class="btn" onclick="formVincular('${p.id}')">Ya tenía ficha</button>
+          <button class="btn peligro" onclick="rechazarNuevo('${p.id}')">No es de esta iglesia</button></div></article>`; }).join('')
+      : '<div class="card vacio">No hay personas por atender. Cuando alguien se registre y elija la iglesia, aparecerá aquí.</div>'}</div>`;
+    S.equipo = equipo; S.nuevos = nuevos;
+  } catch(e){ fallaVista(e); }
+}
+async function asignarNuevo(btn){
+  const c = btn.closest('.nuevo'), liderId = c.querySelector('.nLider').value;
+  if (!liderId) return toast('Elige quién la atenderá','err');
+  await conBoton(btn, async () => { await api('asignarNuevo', { id:c.dataset.id, liderId, etapaId:c.querySelector('.nEtapa').value }); toast('Asignada. Les avisamos a los dos','ok'); refrescarAvisos(); vNuevos(); });
+}
+async function rechazarNuevo(id){
+  if (!confirm('¿Esta persona no asiste a esta iglesia? Le pediremos que elija de nuevo.')) return;
+  try { await api('rechazarNuevo', { id }); refrescarAvisos(); vNuevos(); } catch(e){ err(e); }
+}
+function formVincular(id){
+  const p = S.nuevos.find(x => x.id === id), l = S.equipo.filter(x => x.iglesiaId === p.iglesiaId && x.origen !== 'app');
+  abrirModal('Unir con una ficha que ya existe', `<p style="margin-top:0">Si ya habías cargado a <b>${esc(p.nombreCompleto)}</b> en Discípulos, elige su ficha. Conservará su avance y no quedará repetida.</p>
+    ${campo('Ficha existente', `<select id="vinc"><option value="">Elige…</option>${l.map(x=>`<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('')}</select>`)}
+    <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="vincular(this,'${id}')">Unir</button></div>`);
+}
+async function vincular(btn, id){
+  const existenteId = $('#vinc').value; if (!existenteId) return toast('Elige la ficha','err');
+  await conBoton(btn, async () => { await api('vincularFicha', { id, existenteId }); cerrarModal(); toast('Ficha unida','ok'); refrescarAvisos(); vNuevos(); });
+}
+
+/* =========================================================
+   AVISOS
+   ========================================================= */
+let AVISOS = [], _tAvisos = null;
+async function refrescarAvisos(){
+  if (!S.u) return;
+  try { AVISOS = await ACC.notificaciones(); } catch(e){ AVISOS = []; }
+  const n = AVISOS.filter(a => !a.leida).length, el = $('#campanaN');
+  el.textContent = n > 9 ? '9+' : n; el.classList.toggle('oculto', !n);
+  $('#campana').setAttribute('aria-label', n ? 'Avisos: ' + n + ' sin leer' : 'Avisos');
+}
+function iniciarAvisos(){ clearInterval(_tAvisos); refrescarAvisos(); _tAvisos = setInterval(() => { if (!document.hidden && S.u) refrescarAvisos(); }, 60000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescarAvisos(); });
+async function verAvisos(){
+  await refrescarAvisos();
+  abrirModal('Avisos', AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>');
+  const ids = AVISOS.filter(a => !a.leida).map(a => a.id);
+  if (ids.length) ACC.leerNotificaciones({ ids }).then(refrescarAvisos).catch(() => {});
+}
+function abrirAviso(id){
+  const a = AVISOS.find(x => x.id === id); cerrarModal(); if (!a) return;
+  if (a.tipo === 'nuevo') ir('nuevos'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
+}
+
+/* ---------- arranque ---------- */
+mostrarInstalar();
+(async () => {
+  const u = leerActividad();
+  if (u && Date.now() - u >= INACTIVO_MS) await api('logout').catch(() => {});
+  iniciar();
+})();

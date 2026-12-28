@@ -13,6 +13,7 @@ y estadísticas de crecimiento.
 | Administrador de red | Todo: iglesias, zonas, ruta, perfiles, usuarios y estadísticas globales |
 | Supervisor de zona | Las iglesias de su zona |
 | Pastor | Su iglesia; crea los usuarios de sus líderes |
+| Miembro | Se registra solo: eventos, su perfil y su carnet |
 | Líder / discipulador | Su red: sus discípulos y los discípulos de ellos |
 
 ## Estructura
@@ -32,6 +33,7 @@ supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 1. En Supabase abre tu proyecto → **SQL Editor** → *New query*.
 2. Pega todo `supabase/schema.sql` y pulsa **Run**. (Se puede volver a ejecutar sin perder datos.)
 3. Haz lo mismo con `supabase/02-seguridad.sql`. Ejecútalo siempre después de `schema.sql`.
+4. Por último, `supabase/03-miembros.sql` (registro, eventos, carnet, fotos y avisos). El orden siempre es 1, 2, 3.
 
 ### 2. Función de usuarios
 1. Supabase → **Edge Functions** → *Deploy a new function* → *Via Editor*.

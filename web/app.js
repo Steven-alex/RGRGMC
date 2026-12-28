@@ -4,7 +4,7 @@
    api() llama a las acciones de datos.js (Supabase).
    ========================================================= */
 const S = { u:null, cfg:null, vista:'', charts:[], filtros:{estado:'Activo'}, ficha:null, fichaTab:'ruta' };
-const ROL_TXT = { ADMIN:'Administrador de red', SUPERVISOR:'Supervisor de zona', PASTOR:'Pastor', LIDER:'Líder / discipulador' };
+const ROL_TXT = { ADMIN:'Administrador de red', SUPERVISOR:'Supervisor de zona', PASTOR:'Pastor', LIDER:'Líder / discipulador', MIEMBRO:'Miembro' };
 const TIPOS_ASIS = ['Clase de discipulado','Célula','Culto','Reunión de líderes','Otro'];
 const $ = s => document.querySelector(s);
 
@@ -67,7 +67,7 @@ async function mostrarLogin(){
   $('#app').classList.add('oculto'); $('#login').classList.remove('oculto');
   try {
     const hay = await api('hayUsuarios');
-    $('#fLogin').classList.toggle('oculto', !hay);
+    $('#fLogin').classList.toggle('oculto', !hay); $('#fReg').classList.add('oculto');
     $('#fBoot').classList.toggle('oculto', hay);
     $('#lgCargando').classList.add('oculto');
   } catch(e){ $('#lgCargando').textContent = 'No se pudo conectar con la base de datos: ' + e.message; }
@@ -90,15 +90,16 @@ async function crearPrimerAdmin(ev){
   } catch(e){ err(e); } finally { b.disabled = false; b.textContent = 'Crear administrador'; }
 }
 function entrar(d){
-  try { localStorage.setItem('rgr_actividad', Date.now()); } catch(e){}
+  // El cierre por inactividad protege a quienes ven datos de otros; un miembro solo ve los suyos
+  try { d.usuario.rol === 'MIEMBRO' ? localStorage.removeItem('rgr_actividad') : localStorage.setItem('rgr_actividad', Date.now()); } catch(e){}
   S.u = d.usuario; S.cfg = d.config;
   $('#login').classList.add('oculto'); $('#app').classList.remove('oculto');
   $('#yoNombre').textContent = S.u.nombre;
   const ig = iglesia(S.u.iglesiaId), z = zona(S.u.zonaId);
   $('#yoRol').textContent = ROL_TXT[S.u.rol] + (ig ? ' · '+ig.nombre : z ? ' · '+z.nombre : '');
   $('#marcaSub').textContent = ig ? ig.nombre : z ? 'Zona '+z.nombre : 'Ruta de Discipulado';
-  armarMenu(); armarNavMovil();
-  ir(S.u.debeCambiar ? 'cuenta' : 'dashboard');
+  armarMenu(); armarNavMovil(); iniciarAvisos();
+  ir(S.u.debeCambiar ? 'cuenta' : esRol('MIEMBRO') ? 'eventos' : 'dashboard');
 }
 function salir(silencioso){
   api('logout').catch(()=>{});
@@ -111,19 +112,22 @@ function salir(silencioso){
 const MENU = [
   { id:'dashboard', ico:'📊', txt:'Estadísticas', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] },
   { id:'personas', ico:'👥', txt:'Discípulos', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] },
+  { id:'nuevos', ico:'🙋', txt:'Nuevos', roles:['ADMIN','SUPERVISOR','PASTOR'] },
   { id:'asistencia', ico:'✅', txt:'Asistencia', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] },
+  { id:'eventos', ico:'📅', txt:'Eventos', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
   { id:'iglesias', ico:'⛪', txt:'Zonas e iglesias', roles:['ADMIN'] },
   { id:'usuarios', ico:'🔐', txt:'Usuarios', roles:['ADMIN','PASTOR'] },
   { id:'config', ico:'🧭', txt:'Ruta y perfiles', roles:['ADMIN'] },
   { id:'seguridad', ico:'🛡️', txt:'Seguridad', roles:['ADMIN'] },
-  { id:'cuenta', ico:'👤', txt:'Mi cuenta', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] }
+  { id:'carnet', ico:'🪪', txt:'Mi carnet', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
+  { id:'cuenta', ico:'👤', txt:'Mi perfil', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] }
 ];
 function armarMenu(){
   $('#nav').innerHTML = MENU.filter(m => m.roles.includes(S.u.rol))
     .map(m => `<a data-v="${m.id}" onclick="ir('${m.id}')"><span>${m.ico}</span>${m.txt}</a>`).join('');
 }
 function armarNavMovil(){
-  const items = [['dashboard','📊','Inicio'],['personas','👥','Discípulos'],['asistencia','✅','Asistencia']];
+  const items = esRol('MIEMBRO') ? [['eventos','📅','Eventos'],['carnet','🪪','Mi carnet'],['cuenta','👤','Mi perfil']] : [['dashboard','📊','Inicio'],['personas','👥','Discípulos'],['asistencia','✅','Asistencia']];
   $('#navMovil').innerHTML = items.map(i => `<a data-v="${i[0]}" onclick="ir('${i[0]}')"><span>${i[1]}</span>${i[2]}</a>`).join('') +
     `<a onclick="menuMovil(true)"><span>☰</span>Más</a>`;
 }
@@ -133,7 +137,7 @@ function ir(v, arg){
   S.vista = v; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
   $('#topAcc').innerHTML = '';
-  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta }[v];
+  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet }[v];
   r(arg);
   window.scrollTo(0,0);
 }
@@ -338,10 +342,10 @@ function pintarFicha(){
   $('#vista').innerHTML = `
     <div class="card">
       <div class="ficha-cab">
-        <div class="avatar">${esc(iniciales(p.nombreCompleto))}</div>
+        <div class="avatar" data-foto="${p.fotoEn ? esc(p.id) : ''}" data-ver="${esc(p.fotoEn||'')}">${esc(iniciales(p.nombreCompleto))}</div>
         <div style="flex:1;min-width:200px">
           <h2>${esc(p.nombreCompleto)} ${p.estado==='Inactivo'?'<span class="badge">Inactivo</span>':''}</h2>
-          <div class="mu">${esc(p.iglesiaNombre)}${p.discipuladorNombre ? ' · Discipulado por <b>'+esc(p.discipuladorNombre)+'</b>' : ''}</div>
+          <div class="mu">${p.codigo ? esc(p.codigo)+' · ' : ''}${esc(p.iglesiaNombre) || 'Sin iglesia'}${p.atendida===false ? ' · <a onclick="ir(\'nuevos\')">Por atender</a>' : ''}${p.discipuladorNombre ? ' · Discipulado por <b>'+esc(p.discipuladorNombre)+'</b>' : ''}</div>
           <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${badgeEtapa(p)} ${badgePerfil(p)} ${p.perfilManual===true?'<span class="badge">perfil manual</span>':''}</div>
         </div>
         <div class="kpis ficha-kpis">
@@ -545,7 +549,7 @@ async function vUsuarios(){
   cargando();
   try {
     USUARIOS = await api('listarUsuarios');
-    $('#vista').innerHTML = `<div class="card" style="padding:0">${esRol('PASTOR')?'<div class="mu" style="padding:12px 16px">Como pastor puedes crear usuarios para los líderes de tu iglesia.</div>':''}<div class="tabla" style="border:0;border-radius:0"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Ámbito</th><th>Persona vinculada</th><th>Último acceso</th><th>Estado</th><th></th></tr></thead><tbody>` +
+    $('#vista').innerHTML = `<div class="card" style="padding:0">${esRol('PASTOR')?'<div class="mu" style="padding:12px 16px">Como pastor puedes crear usuarios para tus líderes, o convertir en líder a un miembro que ya se registró.</div>':''}<div class="tabla" style="border:0;border-radius:0"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Ámbito</th><th>Persona vinculada</th><th>Último acceso</th><th>Estado</th><th></th></tr></thead><tbody>` +
       USUARIOS.map(x => `<tr><td><b>${esc(x.nombre)}</b></td><td>${esc(x.usuario)}</td><td>${ROL_TXT[x.rol]||x.rol}</td><td>${esc(x.iglesiaNombre || x.zonaNombre || (x.rol==='ADMIN'?'Toda la red':'—'))}</td><td>${esc(x.personaNombre)||'—'}</td><td>${x.ultimoAcceso?fFecha(x.ultimoAcceso):'Nunca'}</td><td>${x.activo?'Activo':'<span class="badge">Inactivo</span>'}</td><td style="text-align:right"><button class="btn sm" onclick="formUsuario('${x.id}')">Editar</button></td></tr>`).join('') +
       '</tbody></table></div></div>';
   } catch(e){ err(e); }
@@ -556,7 +560,7 @@ function formUsuario(id){
   abrirModal(id?'Editar usuario':'Nuevo usuario', `<form id="fU" onsubmit="return false"><div class="rejilla">
     ${campo('Nombre completo *', `<input name="nombre" value="${esc(x.nombre)}">`)}
     ${campo('Usuario *', `<input name="usuario" value="${esc(x.usuario)}" autocapitalize="off" placeholder="ej: pastor.juan">`)}
-    ${admin ? campo('Rol', `<select name="rol" id="uRol" onchange="ajustarRol()">${Object.keys(ROL_TXT).map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_TXT[r]}</option>`).join('')}</select>`) : `<input type="hidden" name="rol" id="uRol" value="${x.rol}">`}
+    ${admin ? campo('Rol', `<select name="rol" id="uRol" onchange="ajustarRol()">${Object.keys(ROL_TXT).map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_TXT[r]}</option>`).join('')}</select>`) : x.rol==='PASTOR' ? `<input type="hidden" name="rol" id="uRol" value="PASTOR">` : campo('Rol', `<select name="rol" id="uRol" onchange="ajustarRol()">${['LIDER','MIEMBRO'].map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_TXT[r]}</option>`).join('')}</select>`)}
     ${admin ? campo('Zona', `<select name="zonaId" id="uZona">${opts(S.cfg.zonas.filter(act), x.zonaId, 'Selecciona…')}</select>`) : ''}
     ${admin ? campo('Iglesia', `<select name="iglesiaId" id="uIg" onchange="cargarPersonasU()">${opts(iglesiasAct(), x.iglesiaId, 'Selecciona…')}</select>`) : `<input type="hidden" name="iglesiaId" id="uIg" value="${esc(S.u.iglesiaId)}">`}
     ${campo('Persona vinculada (su ficha de discípulo)', `<select name="personaId" id="uPer"><option value="">Cargando…</option></select>`)}
@@ -571,12 +575,12 @@ function formUsuario(id){
 function ajustarRol(){
   const r = $('#uRol').value, z = $('#uZona'), i = $('#uIg');
   if (z) z.closest('.campo').style.display = r==='SUPERVISOR' ? '' : 'none';
-  if (i && i.tagName==='SELECT') i.closest('.campo').style.display = (r==='PASTOR'||r==='LIDER') ? '' : 'none';
+  if (i && i.tagName==='SELECT') i.closest('.campo').style.display = ['PASTOR','LIDER','MIEMBRO'].includes(r) ? '' : 'none';
   cargarPersonasU();
 }
 async function cargarPersonasU(){
   const sel = $('#uPer'), ig = $('#uIg').value, r = $('#uRol').value;
-  if (!(r==='PASTOR'||r==='LIDER') || !ig){ sel.innerHTML = '<option value="">No aplica</option>'; return; }
+  if (!['PASTOR','LIDER','MIEMBRO'].includes(r) || !ig){ sel.innerHTML = '<option value="">No aplica</option>'; return; }
   try { const ops = await api('opcionesPersonas', { iglesiaId: ig }); sel.innerHTML = opts(ops, S._uPer, 'Sin vincular'); } catch(e){ err(e); }
 }
 async function guardarUsuario(btn, id){
@@ -651,23 +655,11 @@ async function recalcular(btn){
 /* =========================================================
    MI CUENTA
    ========================================================= */
-function vCuenta(){
-  titulo('Mi cuenta');
-  $('#vista').innerHTML = `<div class="card" style="max-width:460px">
-    ${S.u.debeCambiar ? '<div class="aviso">Por seguridad, cambia tu clave antes de continuar.</div>' : ''}
-    <h3>${esc(S.u.nombre)}</h3><p class="mu" style="margin-top:-6px">${esc(S.u.usuario)} · ${ROL_TXT[S.u.rol]}</p>
-    <form id="fCl" onsubmit="return false">
-      ${campo('Clave actual', `<input type="password" name="actual" autocomplete="current-password">`)}
-      ${campo('Nueva clave', `<input type="password" name="nueva" autocomplete="new-password">`)}
-      ${campo('Repite la nueva clave', `<input type="password" name="repite" autocomplete="new-password">`)}
-      <button class="btn pri" onclick="cambiarClave(this)">Cambiar clave</button>
-    </form></div>`;
-}
 async function cambiarClave(btn){
   const d = leerForm('fCl');
   if (d.nueva.length < 8) return toast('La nueva clave debe tener al menos 8 caracteres','err');
   if (d.nueva !== d.repite) return toast('Las claves no coinciden','err');
-  await conBoton(btn, async () => { await api('cambiarClave', { actual:d.actual, nueva:d.nueva }); S.u.debeCambiar = false; toast('Clave actualizada','ok'); ir('dashboard'); });
+  await conBoton(btn, async () => { await api('cambiarClave', { actual:d.actual, nueva:d.nueva }); S.u.debeCambiar = false; toast('Clave actualizada','ok'); ir(esRol('MIEMBRO') ? 'eventos' : 'dashboard'); });
 }
 
 function movil(){ return window.innerWidth <= 900; }
@@ -696,7 +688,7 @@ new MutationObserver(() => { cancelAnimationFrame(_adaptar); _adaptar = requestA
 /* =========================================================
    SEGURIDAD (admin): bitácora y respaldo
    ========================================================= */
-const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia' };
+const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia', eventos:'Evento' };
 let F_BIT = { tabla:'', operacion:'' };
 async function vSeguridad(){
   titulo('Seguridad');
@@ -737,7 +729,7 @@ const INACTIVO_MS = 60 * 60 * 1000;
 const leerActividad = () => { try { return Number(localStorage.getItem('rgr_actividad')) || 0; } catch(e){ return 0; } };
 let _ultMarca = 0;
 function marcarActividad(){
-  if (Date.now() - _ultMarca < 15000 || revisarInactividad()) return;
+  if (!S.u || S.u.rol === 'MIEMBRO' || Date.now() - _ultMarca < 15000 || revisarInactividad()) return;
   _ultMarca = Date.now();
   try { localStorage.setItem('rgr_actividad', _ultMarca); } catch(e){}
 }
@@ -751,9 +743,3 @@ function revisarInactividad(){
 ['pointerdown','keydown','scroll'].forEach(ev => addEventListener(ev, marcarActividad, { passive:true, capture:true }));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
 setInterval(revisarInactividad, 60000);
-
-(async () => {
-  const u = leerActividad();
-  if (u && Date.now() - u >= INACTIVO_MS) await api('logout').catch(() => {});
-  iniciar();
-})();
