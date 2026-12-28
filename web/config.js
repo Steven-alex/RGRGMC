@@ -6,8 +6,8 @@
    ¡Nunca pongas aquí la service_role / secret key!
    ============================================================= */
 window.CONFIG = {
-  SUPABASE_URL: 'https://TU-PROYECTO.supabase.co',
-  SUPABASE_ANON_KEY: 'PEGA-AQUI-TU-ANON-KEY',
+  SUPABASE_URL: 'https://nqcglqzwraykctdqktvo.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_v75r6b67cMYcSaaEmlJaYw_c7HhZjRL',
   // Dominio interno para convertir "usuario" en correo (no se envían correos)
   DOMINIO_USUARIOS: 'rgr.local'
 };

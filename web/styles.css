@@ -162,7 +162,7 @@ tr.clic:hover td{background:#f8fafc}
   #navMovil{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:22;background:#0a0a0a;padding:6px 4px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #262626}
   #navMovil a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;color:#a3a3a3;font-size:11px;padding:4px 2px;border-radius:8px;text-decoration:none}
   #navMovil a span{font-size:20px;line-height:1}
-  #navMovil a.activo{color:#fb923c}
+  #navMovil a.activo{color:#fb923c;background:transparent}
   /* Ficha */
   .ficha-cab{gap:12px}
   .ficha-cab h2{font-size:18px}
