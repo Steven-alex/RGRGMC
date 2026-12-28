@@ -21,6 +21,7 @@ y estadísticas de crecimiento.
 web/                          → la app (lo que se publica)
   index.html  styles.css  app.js  datos.js  config.js  logo.png
 supabase/schema.sql           → tablas, seguridad, cálculo de etapa/perfil y ruta oficial
+supabase/02-seguridad.sql     → permisos estrictos y bitácora
 supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 .github/workflows/pages.yml   → publica web/ en GitHub Pages en cada cambio
 ```
@@ -30,10 +31,11 @@ supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 ### 1. Base de datos
 1. En Supabase abre tu proyecto → **SQL Editor** → *New query*.
 2. Pega todo `supabase/schema.sql` y pulsa **Run**. (Se puede volver a ejecutar sin perder datos.)
+3. Haz lo mismo con `supabase/02-seguridad.sql`. Ejecútalo siempre después de `schema.sql`.
 
 ### 2. Función de usuarios
 1. Supabase → **Edge Functions** → *Deploy a new function* → *Via Editor*.
-2. Nómbrala exactamente **`admin-usuarios`**, pega `supabase/functions/admin-usuarios/index.ts` y despliégala.
+2. Nómbrala exactamente **`admin-usuarios`**, pega `supabase/functions/admin-usuarios/index.ts` y despliégala. En sus ajustes desactiva **Verify JWT** (la función valida la sesión por su cuenta).
 3. Con la CLI también sirve: `supabase functions deploy admin-usuarios`.
 
 ### 3. Inicio de sesión

@@ -167,16 +167,21 @@ const ACC = {
     sb.rpc('registrar_acceso').then(() => {});
     return { usuario: publico(u), config: await cargarConfig() };
   },
-  async logout(){ await sb.auth.signOut(); YO = null; invalidar(); return true; },
+  async logout(){ await sb.auth.signOut({ scope: 'local' }); YO = null; invalidar(); return true; },
   async hayUsuarios(){ return await q(sb.rpc('hay_usuarios')); },
   async crearAdmin(d){ await funcionUsuarios('bootstrap', d); return ACC.login({ usuario: d.usuario, clave: d.clave }); },
   async cambiarClave(d){
     const { error } = await sb.auth.signInWithPassword({ email: YO.usuario + '@' + DOMINIO, password: d.actual || '' });
     if (error) throw new Error('La clave actual no es correcta');
-    if (String(d.nueva || '').length < 6) throw new Error('La nueva clave debe tener al menos 6 caracteres');
+    const nueva = String(d.nueva || '');
+    if (nueva.length < 8) throw new Error('La nueva clave debe tener al menos 8 caracteres');
+    if (!/[a-z]/i.test(nueva) || !/[0-9]/.test(nueva)) throw new Error('La clave debe combinar letras y números');
+    if (nueva.toLowerCase().includes(YO.usuario)) throw new Error('La clave no puede contener tu usuario');
+    if (nueva === d.actual) throw new Error('La nueva clave debe ser distinta de la actual');
     const r = await sb.auth.updateUser({ password: d.nueva });
     if (r.error) throw fallo(r.error);
     await q(sb.rpc('marcar_clave_cambiada'));
+    await sb.auth.signOut({ scope: 'others' }); // cierra la sesión en los demás dispositivos
     YO.debeCambiar = false;
     return true;
   },
@@ -203,6 +208,24 @@ const ACC = {
     })).sort((a, b) => String(a.nombre).localeCompare(b.nombre, 'es'));
   },
   async guardarUsuario(d){ exigir('ADMIN', 'PASTOR'); await funcionUsuarios('guardar', d); return ACC.listarUsuarios(); },
+
+  /* ----- seguridad (solo admin) ----- */
+  async bitacora(d){
+    exigir('ADMIN');
+    let x = sb.from('bitacora').select('*').order('id', { ascending: false }).limit(200);
+    if (d.tabla) x = x.eq('tabla', d.tabla);
+    if (d.operacion) x = x.eq('operacion', d.operacion);
+    const { data, error } = await x;
+    if (error) throw /bitacora/.test(error.message) ? new Error('Falta ejecutar 02-seguridad.sql en Supabase') : fallo(error);
+    return camel(data);
+  },
+  async respaldo(){
+    exigir('ADMIN');
+    const tablas = ['zonas','iglesias','pilares','etapas','perfiles','hitos','personas','usuarios','avances','asistencias','hitos_persona'];
+    const r = { generado: new Date().toISOString(), tablas: {} };
+    for (const t of tablas) r.tablas[t] = await todos(t);
+    return r;
+  },
 
   /* ----- discípulos ----- */
   async listarPersonas(d){

@@ -90,6 +90,7 @@ async function crearPrimerAdmin(ev){
   } catch(e){ err(e); } finally { b.disabled = false; b.textContent = 'Crear administrador'; }
 }
 function entrar(d){
+  try { localStorage.setItem('rgr_actividad', Date.now()); } catch(e){}
   S.u = d.usuario; S.cfg = d.config;
   $('#login').classList.add('oculto'); $('#app').classList.remove('oculto');
   $('#yoNombre').textContent = S.u.nombre;
@@ -114,6 +115,7 @@ const MENU = [
   { id:'iglesias', ico:'⛪', txt:'Zonas e iglesias', roles:['ADMIN'] },
   { id:'usuarios', ico:'🔐', txt:'Usuarios', roles:['ADMIN','PASTOR'] },
   { id:'config', ico:'🧭', txt:'Ruta y perfiles', roles:['ADMIN'] },
+  { id:'seguridad', ico:'🛡️', txt:'Seguridad', roles:['ADMIN'] },
   { id:'cuenta', ico:'👤', txt:'Mi cuenta', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] }
 ];
 function armarMenu(){
@@ -131,7 +133,7 @@ function ir(v, arg){
   S.vista = v; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
   $('#topAcc').innerHTML = '';
-  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, cuenta:vCuenta }[v];
+  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta }[v];
   r(arg);
   window.scrollTo(0,0);
 }
@@ -558,7 +560,7 @@ function formUsuario(id){
     ${admin ? campo('Zona', `<select name="zonaId" id="uZona">${opts(S.cfg.zonas.filter(act), x.zonaId, 'Selecciona…')}</select>`) : ''}
     ${admin ? campo('Iglesia', `<select name="iglesiaId" id="uIg" onchange="cargarPersonasU()">${opts(iglesiasAct(), x.iglesiaId, 'Selecciona…')}</select>`) : `<input type="hidden" name="iglesiaId" id="uIg" value="${esc(S.u.iglesiaId)}">`}
     ${campo('Persona vinculada (su ficha de discípulo)', `<select name="personaId" id="uPer"><option value="">Cargando…</option></select>`)}
-    ${campo(id?'Nueva clave (déjala vacía para no cambiarla)':'Clave inicial *', `<input name="clave" type="text" autocomplete="off" placeholder="mínimo 6 caracteres">`)}
+    ${campo(id?'Nueva clave (déjala vacía para no cambiarla)':'Clave inicial *', `<input name="clave" type="text" autocomplete="off" placeholder="mínimo 8, con letras y números">`)}
   </div>
   <p class="mu" style="font-size:12px;margin-top:0">El líder ve a toda su red: las personas que él discipula y los discípulos de ellas. Por eso debe estar vinculado a su propia ficha.</p>
   <label class="check"><input type="checkbox" name="activo" ${x.activo?'checked':''}> Usuario activo</label>
@@ -663,7 +665,7 @@ function vCuenta(){
 }
 async function cambiarClave(btn){
   const d = leerForm('fCl');
-  if (d.nueva.length < 6) return toast('La nueva clave debe tener al menos 6 caracteres','err');
+  if (d.nueva.length < 8) return toast('La nueva clave debe tener al menos 8 caracteres','err');
   if (d.nueva !== d.repite) return toast('Las claves no coinciden','err');
   await conBoton(btn, async () => { await api('cambiarClave', { actual:d.actual, nueva:d.nueva }); S.u.debeCambiar = false; toast('Clave actualizada','ok'); ir('dashboard'); });
 }
@@ -691,4 +693,67 @@ let _adaptar = null;
 new MutationObserver(() => { cancelAnimationFrame(_adaptar); _adaptar = requestAnimationFrame(adaptarVista); })
   .observe(document.body, { childList:true, subtree:true });
 
-iniciar();
+/* =========================================================
+   SEGURIDAD (admin): bitácora y respaldo
+   ========================================================= */
+const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia' };
+let F_BIT = { tabla:'', operacion:'' };
+async function vSeguridad(){
+  titulo('Seguridad');
+  $('#vista').innerHTML = `
+    <div class="card"><div class="card-cab"><h3>Respaldo de los datos</h3><button class="btn pri" onclick="descargarRespaldo(this)">Descargar respaldo</button></div>
+      <p class="mu" style="margin:0">Guarda un archivo con todos los datos de la red, sin claves. Contiene información personal: guárdalo en un lugar privado.</p></div>
+    <div class="card"><h3>Bitácora</h3><p class="mu" style="margin-top:0">Los últimos 200 cambios. Nadie puede editarla ni borrarla desde la app.</p>
+      <div class="filtros">
+        ${campo('Qué', `<select id="bTabla" onchange="cargarBitacora()"><option value="">Todo</option>${Object.keys(TABLA_TXT).map(t=>`<option value="${t}" ${F_BIT.tabla===t?'selected':''}>${TABLA_TXT[t]}</option>`).join('')}</select>`)}
+        ${campo('Acción', `<select id="bOper" onchange="cargarBitacora()"><option value="">Todas</option>${['Creó','Modificó','Eliminó'].map(o=>`<option ${F_BIT.operacion===o?'selected':''}>${o}</option>`).join('')}</select>`)}
+      </div><div id="bLista"><div class="vacio">Cargando…</div></div></div>`;
+  cargarBitacora();
+}
+async function cargarBitacora(){
+  F_BIT = { tabla:$('#bTabla').value, operacion:$('#bOper').value };
+  try {
+    const b = await api('bitacora', F_BIT);
+    if (S.vista !== 'seguridad') return;
+    $('#bLista').innerHTML = b.length ? `<div class="tabla"><table><thead><tr><th>Usuario</th><th>Fecha</th><th>Acción</th><th>Qué</th><th>Campos</th></tr></thead><tbody>` +
+      b.map(x => `<tr><td><b>${esc(x.usuario)}</b></td><td>${esc(new Date(x.fecha).toLocaleString('es-VE',{dateStyle:'short',timeStyle:'short'}))}</td><td>${esc(x.operacion)}</td><td>${esc(TABLA_TXT[x.tabla]||x.tabla)}${x.detalle?': '+esc(x.detalle):''}</td><td>${x.operacion==='Modificó' ? esc(Object.keys(x.cambios||{}).map(c=>c.replace(/_id$/,'').replace(/_/g,' ')).join(', ')) : '—'}</td></tr>`).join('') +
+      '</tbody></table></div>' : '<div class="vacio">Sin movimientos</div>';
+  } catch(e){ if ($('#bLista')) $('#bLista').innerHTML = `<div class="vacio">${esc(e.message)}</div>`; }
+}
+async function descargarRespaldo(btn){
+  btn.disabled = true; btn.textContent = 'Preparando…';
+  try {
+    const r = await api('respaldo');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type:'application/json' }));
+    a.download = 'respaldo-discipulado-' + hoyISO() + '.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Respaldo descargado', 'ok');
+  } catch(e){ err(e); } finally { btn.disabled = false; btn.textContent = 'Descargar respaldo'; }
+}
+
+/* ---------- cierre por inactividad (60 minutos) ---------- */
+const INACTIVO_MS = 60 * 60 * 1000;
+const leerActividad = () => { try { return Number(localStorage.getItem('rgr_actividad')) || 0; } catch(e){ return 0; } };
+let _ultMarca = 0;
+function marcarActividad(){
+  if (Date.now() - _ultMarca < 15000 || revisarInactividad()) return;
+  _ultMarca = Date.now();
+  try { localStorage.setItem('rgr_actividad', _ultMarca); } catch(e){}
+}
+function revisarInactividad(){
+  const u = leerActividad();
+  if (!S.u || !u || Date.now() - u < INACTIVO_MS) return false;
+  S.u = null; cerrarModal(); $('#vista').innerHTML = ''; salir(true);
+  toast('Cerramos tu sesión por inactividad');
+  return true;
+}
+['pointerdown','keydown','scroll'].forEach(ev => addEventListener(ev, marcarActividad, { passive:true, capture:true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
+setInterval(revisarInactividad, 60000);
+
+(async () => {
+  const u = leerActividad();
+  if (u && Date.now() - u >= INACTIVO_MS) await api('logout').catch(() => {});
+  iniciar();
+})();

@@ -27,8 +27,10 @@ const correo = (usuario: string) => `${usuario}@${DOMINIO}`;
 function validarUsuario(u: string) {
   if (!/^[a-z0-9._-]{3,}$/.test(u)) throw new Error("Usuario inválido: mínimo 3 caracteres, sin espacios ni acentos");
 }
-function validarClave(c: string) {
-  if (c.length < 6) throw new Error("La clave debe tener al menos 6 caracteres");
+function validarClave(c: string, usuario: string) {
+  if (c.length < 8) throw new Error("La clave debe tener al menos 8 caracteres");
+  if (!/[a-z]/i.test(c) || !/[0-9]/.test(c)) throw new Error("La clave debe combinar letras y números");
+  if (c.toLowerCase().includes(usuario)) throw new Error("La clave no puede contener el nombre de usuario");
 }
 
 Deno.serve(async (req) => {
@@ -48,7 +50,7 @@ Deno.serve(async (req) => {
       const usuario = txt(d.usuario).toLowerCase();
       const clave = String(d.clave ?? "");
       validarUsuario(usuario);
-      validarClave(clave);
+      validarClave(clave, usuario);
       if (!txt(d.nombre)) throw new Error("El nombre es obligatorio");
       const { data: creado, error: e1 } = await sb.auth.admin.createUser({ email: correo(usuario), password: clave, email_confirm: true });
       if (e1) throw e1;
@@ -101,9 +103,16 @@ Deno.serve(async (req) => {
     if (ex && ex.id === yo.id && !activo) throw new Error("No puedes desactivar tu propio usuario");
 
     const clave = String(d.clave ?? "");
-    if (clave) validarClave(clave);
+    if (clave) validarClave(clave, usuario);
 
-    const fila: Record<string, unknown> = { usuario, nombre, rol, iglesia_id, zona_id, persona_id: d.personaId || null, activo };
+    // La ficha vinculada decide qué red ve un líder: debe ser de su misma iglesia
+    const persona_id = rol === "PASTOR" || rol === "LIDER" ? d.personaId || null : null;
+    if (persona_id) {
+      const { data: per } = await sb.from("personas").select("iglesia_id").eq("id", persona_id).maybeSingle();
+      if (!per || per.iglesia_id !== iglesia_id) throw new Error("La persona vinculada debe ser de la misma iglesia");
+    }
+
+    const fila: Record<string, unknown> = { usuario, nombre, rol, iglesia_id, zona_id, persona_id, activo, modificado_por: yo.id };
     if (clave) fila.debe_cambiar = true;
 
     if (ex) {

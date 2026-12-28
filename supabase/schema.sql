@@ -2,7 +2,7 @@
 --  RED GLOBAL RESTAURACIÓN · RUTA DE DISCIPULADO
 --  Esquema completo para Supabase (PostgreSQL)
 --  Pégalo entero en Supabase > SQL Editor > New query > Run
---  Se puede volver a ejecutar: no borra datos ni duplica la ruta.
+--  Después ejecuta 02-seguridad.sql (también si vuelves a ejecutar este).
 -- ============================================================
 
 create extension if not exists pgcrypto;
@@ -488,6 +488,8 @@ declare
   ]';
   p jsonb; e text; i int; j int; v_pilar uuid; v_etapa uuid;
 begin
+  -- Si la ruta ya existe no se toca: respeta los cambios hechos desde la app
+  if exists (select 1 from pilares) then return; end if;
   i := 0;
   for p in select * from jsonb_array_elements(ruta) loop
     i := i + 1;
