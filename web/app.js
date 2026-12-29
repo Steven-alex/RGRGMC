@@ -101,7 +101,10 @@ function entrar(d){
   armarMenu(); armarNavMovil(); iniciarAvisos();
   ir(S.u.debeCambiar ? 'cuenta' : esRol('MIEMBRO') ? 'eventos' : 'dashboard');
 }
-function salir(silencioso){
+async function salir(silencioso){
+  S.u = null;
+  // Al cerrar sesión a propósito este equipo deja de recibir avisos; si se cerró sola, los sigue recibiendo
+  if (!silencioso) await soltarPush();
   api('logout').catch(()=>{});
   destruirGraficos(); mostrarLogin();
 }

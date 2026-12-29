@@ -5,6 +5,8 @@
 //  Acciones:
 //    bootstrap -> crea el primer administrador (solo si no hay usuarios)
 //    registrar -> una persona crea su propia cuenta de MIEMBRO (sin cargo ni acceso a datos)
+//    clave-push -> llave pública para activar los avisos en un teléfono
+//    despachar  -> envía a los teléfonos los avisos pendientes
 //    guardar   -> crea o edita un usuario (admin: todos; pastor: líderes de su iglesia)
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -34,6 +36,99 @@ function validarClave(c: string, usuario: string) {
   if (c.length < 8) throw new Error("La clave debe tener al menos 8 caracteres");
   if (!/[a-z]/i.test(c) || !/[0-9]/.test(c)) throw new Error("La clave debe combinar letras y números");
   if (c.toLowerCase().includes(usuario)) throw new Error("La clave no puede contener el nombre de usuario");
+}
+
+/* ============================================================
+   Avisos al teléfono (Web Push: RFC 8291 y VAPID, RFC 8292)
+   ============================================================ */
+const SITIO = "https://steven-alex.github.io/RGRGMC/";
+const SERVICIOS = /^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*notify\.windows\.com)\//;
+const utf8 = (t: string) => new TextEncoder().encode(t);
+const unir = (...p: Uint8Array[]) => {
+  const r = new Uint8Array(p.reduce((n, x) => n + x.length, 0));
+  let i = 0;
+  for (const x of p) { r.set(x, i); i += x.length; }
+  return r;
+};
+const a64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const de64 = (t: string) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const P256 = { name: "ECDH", namedCurve: "P-256" }, FIRMA = { name: "ECDSA", namedCurve: "P-256" };
+
+// La primera vez crea las llaves y las guarda en la base; después siempre usa las mismas
+async function llavesPush(sb: any): Promise<{ publica: string; privada: CryptoKey }> {
+  const leer = async () => {
+    const { data, error } = await sb.from("config_privada").select("valor").eq("clave", "vapid").maybeSingle();
+    if (error) throw new Error("Falta ejecutar 04-avisos-push.sql en Supabase");
+    return data ? JSON.parse(data.valor) : null;
+  };
+  let v = await leer();
+  if (!v) {
+    const par = await crypto.subtle.generateKey(FIRMA, true, ["sign", "verify"]) as CryptoKeyPair;
+    const nueva = {
+      publica: a64(new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey))),
+      privada: await crypto.subtle.exportKey("jwk", par.privateKey),
+    };
+    await sb.from("config_privada").upsert({ clave: "vapid", valor: JSON.stringify(nueva) }, { onConflict: "clave", ignoreDuplicates: true });
+    v = await leer();
+  }
+  return { publica: v.publica, privada: await crypto.subtle.importKey("jwk", v.privada, FIRMA, false, ["sign"]) };
+}
+
+async function hkdf(sal: Uint8Array, clave: Uint8Array, info: Uint8Array, largo: number) {
+  const k = await crypto.subtle.importKey("raw", clave, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: sal, info }, k, largo * 8));
+}
+
+// Cifra el aviso para que solo ese teléfono pueda leerlo
+async function cifrar(texto: string, p256dh: string, auth: string) {
+  const suya = de64(p256dh), sal = crypto.getRandomValues(new Uint8Array(16));
+  const par = await crypto.subtle.generateKey(P256, true, ["deriveBits"]) as CryptoKeyPair;
+  const mia = new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey));
+  const publica = await crypto.subtle.importKey("raw", suya, P256, false, []);
+  const comun = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: publica }, par.privateKey, 256));
+  const ikm = await hkdf(de64(auth), comun, unir(utf8("WebPush: info\0"), suya, mia), 32);
+  const llave = await crypto.subtle.importKey("raw", await hkdf(sal, ikm, utf8("Content-Encoding: aes128gcm\0"), 16), "AES-GCM", false, ["encrypt"]);
+  const iv = await hkdf(sal, ikm, utf8("Content-Encoding: nonce\0"), 12);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, llave, unir(utf8(texto), new Uint8Array([2]))));
+  return unir(sal, new Uint8Array([0, 0, 16, 0, mia.length]), mia, cifrado);
+}
+
+async function despachar(sb: any) {
+  const llaves = await llavesPush(sb);
+  const firmas: Record<string, Promise<string>> = {};
+  const firma = (origen: string) => firmas[origen] ??= (async () => {
+    const t = a64(utf8(JSON.stringify({ typ: "JWT", alg: "ES256" }))) + "." +
+      a64(utf8(JSON.stringify({ aud: origen, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SITIO })));
+    return t + "." + a64(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, llaves.privada, utf8(t))));
+  })();
+  const limite = Date.now() + 50_000, vencidas: number[] = [];
+  let enviados = 0;
+  while (Date.now() < limite) {
+    const { data, error } = await sb.rpc("tomar_avisos", { cuantos: 300 });
+    if (error) throw error;
+    const filas = (data ?? []).filter((x: any) => x.endpoint && SERVICIOS.test(x.endpoint));
+    for (let i = 0; i < filas.length; i += 40) {
+      await Promise.all(filas.slice(i, i + 40).map(async (x: any) => {
+        try {
+          const cuerpo = await cifrar(JSON.stringify({ id: x.aviso_id, tipo: x.tipo, titulo: x.titulo, texto: x.texto }), x.p256dh, x.auth);
+          const r = await fetch(x.endpoint, {
+            method: "POST", body: cuerpo, redirect: "error", signal: AbortSignal.timeout(10_000),
+            headers: {
+              "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: "high",
+              Authorization: `vapid t=${await firma(new URL(x.endpoint).origin)}, k=${llaves.publica}`,
+            },
+          });
+          await r.body?.cancel();
+          if (r.ok) enviados++;
+          else if (r.status === 404 || r.status === 410) vencidas.push(x.suscripcion_id);
+          else console.error("Aviso no entregado", r.status);
+        } catch (e) { console.error("Aviso no entregado", (e as Error).message); }
+      }));
+    }
+    if (!data?.length || (data[0].tomados ?? 0) < 300) break;
+  }
+  if (vencidas.length) await sb.from("push_suscripciones").delete().in("id", vencidas);
+  return enviados;
 }
 
 Deno.serve(async (req) => {
@@ -112,7 +207,12 @@ Deno.serve(async (req) => {
     const { data: quien } = await sb.auth.getUser(token);
     if (!quien?.user) throw new Error("Tu sesión expiró, vuelve a entrar");
     const { data: yo } = await sb.from("usuarios").select("*").eq("id", quien.user.id).maybeSingle();
-    if (!yo || !yo.activo || !["ADMIN", "PASTOR"].includes(yo.rol)) throw new Error("No tienes permiso para esta acción");
+    if (!yo || !yo.activo) throw new Error("No tienes permiso para esta acción");
+
+    if (d.accion === "clave-push") return responder({ ok: true, clave: (await llavesPush(sb)).publica });
+    if (d.accion === "despachar") return responder({ ok: true, enviados: await despachar(sb) });
+
+    if (!["ADMIN", "PASTOR"].includes(yo.rol)) throw new Error("No tienes permiso para esta acción");
 
     if (d.accion !== "guardar") throw new Error("Acción no válida");
 

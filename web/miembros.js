@@ -30,7 +30,7 @@ async function instalarApp(){
     ? '<ol class="pasos"><li>Abre esta página en <b>Safari</b>.</li><li>Toca el botón <b>Compartir</b> (el cuadrito con la flecha hacia arriba).</li><li>Elige <b>Agregar a inicio</b> y confirma.</li></ol>'
     : '<ol class="pasos"><li>Abre esta página en <b>Chrome</b>.</li><li>Toca el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</li></ol>');
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* =========================================================
    FOTOS (privadas: se descargan con la sesión)
@@ -156,7 +156,7 @@ async function vCuenta(){
   let f = null, igs = [], falla = '';
   try { f = await api('miFicha'); if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas'); } catch(e){ falla = e.message; }
   if (S.vista !== 'cuenta') return;
-  const instalar = instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`;
+  const instalar = tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
   if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
   S.mi = f;
   $('#vista').innerHTML = `<div class="angosto">
@@ -207,13 +207,14 @@ async function vEventos(){
     const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto'].filter(Boolean) : [];
     $('#vista').innerHTML = `<div class="angosto">
       ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(' y ')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
+      ${pideAvisos() ? `<div class="aviso card-cab"><span>Activa los avisos para enterarte de los eventos.</span><button class="btn sm" onclick="activarAvisos(this)">Activar avisos</button></div>` : ''}
       ${edita ? `<div class="tabs" style="margin-top:0"><a class="${EV_PASADOS?'':'activo'}" onclick="EV_PASADOS=false;vEventos()">Próximos</a><a class="${EV_PASADOS?'activo':''}" onclick="EV_PASADOS=true;vEventos()">Pasados</a></div>` : ''}
       ${evs.length ? evs.map(e => { const [, m, d] = e.fecha.split('-'); const dia = new Date(e.fecha+'T12:00').toLocaleDateString('es',{weekday:'long'});
         return `<article class="card evento"><div class="ev-fecha"><b>${Number(d)}</b><span>${MESES[Number(m)-1]}</span></div>
           <div class="ev-info"><h3>${esc(e.titulo)}${e.publicado?'':' <span class="badge">Borrador</span>'}</h3>
-          <div class="mu">${esc(dia[0].toUpperCase()+dia.slice(1))}${e.hora?', '+fHora(e.hora):''}${e.lugar?' · '+esc(e.lugar):''}</div>
-          ${e.descripcion?`<p>${esc(e.descripcion)}</p>`:''}<span class="badge">${esc(e.iglesiaNombre)}</span></div>
-          ${e.editable?`<button class="btn sm" onclick="formEvento('${e.id}')">Editar</button>`:''}</article>`; }).join('')
+          <div class="mu">${esc(dia[0].toUpperCase()+dia.slice(1))}${e.hora?', '+fHora(e.hora)+(e.horaFin?' a '+fHora(e.horaFin):''):''}${e.lugar?' · '+esc(e.lugar):''}</div>
+          ${e.descripcion?`<p>${esc(e.descripcion)}</p>`:''}<span class="badge">${esc(e.iglesiaNombre)}</span>
+          <div class="ev-acc">${EV_PASADOS?'':`<button class="btn sm" onclick="calendario('${e.id}')">Agregar al calendario</button>`}${e.editable?`<button class="btn sm" onclick="formEvento('${e.id}')">Editar</button>`:''}</div></div></article>`; }).join('')
       : `<div class="card vacio">${EV_PASADOS ? 'No hay eventos pasados.' : edita ? 'No hay eventos próximos. Crea el primero con “+ Evento”.' : 'No hay eventos próximos. Vuelve pronto.'}</div>`}</div>`;
   } catch(e){ fallaVista(e); }
 }
@@ -223,13 +224,15 @@ function formEvento(id){
     ${campo('Título *', `<input name="titulo" maxlength="120" value="${esc(e.titulo)}">`, true)}
     ${campo('Fecha *', `<input type="date" name="fecha" value="${esc(e.fecha)}">`)}
     ${campo('Hora', `<input type="time" name="hora" value="${esc((e.hora||'').slice(0,5))}">`)}
+    ${campo('Termina (opcional)', `<input type="time" name="horaFin" value="${esc((e.horaFin||'').slice(0,5))}">`)}
     ${campo('Lugar', `<input name="lugar" maxlength="160" value="${esc(e.lugar)}">`)}
     ${esRol('ADMIN') ? campo('Organiza', `<select name="iglesiaId">${opts(iglesiasAct(), e.iglesiaId, 'Toda la red')}</select>`) : ''}
     ${campo('Descripción', `<textarea name="descripcion" rows="4" maxlength="2000">${esc(e.descripcion)}</textarea>`, true)}</div>
     <label class="check"><input type="checkbox" name="publicado" ${e.publicado?'checked':''}> Publicado: lo ven todas las personas de la red</label>
+    ${e.avisadoEn ? '<p class="mu">Ya se envió el aviso de este evento.</p>' : `<label class="check"><input type="checkbox" name="avisar" ${id?'':'checked'}> ${esRol('ADMIN') ? 'Avisar a los teléfonos: toda la red, o solo la iglesia que organiza' : 'Avisar a los teléfonos de mi iglesia'}</label>`}
     <div class="modal-pie">${id?`<button class="btn peligro" onclick="borrarEvento('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarEvento(this,'${id||''}')">Guardar</button></div></form>`);
 }
-async function guardarEvento(btn, id){ const d = leerForm('fEv'); d.id = id; await conBoton(btn, async () => { await api('guardarEvento', d); cerrarModal(); toast('Evento guardado','ok'); vEventos(); }); }
+async function guardarEvento(btn, id){ const d = leerForm('fEv'); d.id = id; await conBoton(btn, async () => { const r = await api('guardarEvento', d); cerrarModal(); toast(r.avisados === null ? 'Evento guardado' : 'Evento guardado y avisado a ' + r.avisados + (r.avisados === 1 ? ' persona' : ' personas'),'ok'); vEventos(); }); }
 async function borrarEvento(id){ if (!confirm('¿Eliminar este evento? No se puede deshacer.')) return; try { await api('eliminarEvento', { id }); cerrarModal(); toast('Evento eliminado'); vEventos(); } catch(e){ err(e); } }
 
 /* =========================================================
@@ -288,25 +291,141 @@ async function vincular(btn, id){
 /* =========================================================
    AVISOS
    ========================================================= */
-let AVISOS = [], _tAvisos = null;
+let AVISOS = [], _tAvisos = null, _ultAviso = null;
 async function refrescarAvisos(){
   if (!S.u) return;
-  try { AVISOS = await ACC.notificaciones(); } catch(e){ AVISOS = []; }
+  const antes = _ultAviso;
+  try { AVISOS = await ACC.notificaciones(); } catch(e){ return; }
+  _ultAviso = AVISOS.length ? AVISOS[0].id : 0;
+  // Con los avisos del teléfono activos ya sonó el teléfono
+  if (antes !== null && AVISOS.some(a => !a.leida && a.id > antes) && !avisosActivos()) timbre();
   const n = AVISOS.filter(a => !a.leida).length, el = $('#campanaN');
   el.textContent = n > 9 ? '9+' : n; el.classList.toggle('oculto', !n);
   $('#campana').setAttribute('aria-label', n ? 'Avisos: ' + n + ' sin leer' : 'Avisos');
 }
-function iniciarAvisos(){ clearInterval(_tAvisos); refrescarAvisos(); _tAvisos = setInterval(() => { if (!document.hidden && S.u) refrescarAvisos(); }, 60000); }
+function iniciarAvisos(){ clearInterval(_tAvisos); AVISOS = []; _ultAviso = null; sincronizarPush(); refrescarAvisos().then(abrirDesdeAviso); _tAvisos = setInterval(() => { if (!document.hidden && S.u) refrescarAvisos(); }, 60000); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescarAvisos(); });
 async function verAvisos(){
   await refrescarAvisos();
-  abrirModal('Avisos', AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>');
+  abrirModal('Avisos', (pideAvisos() ? `<button class="btn pri" style="width:100%;margin-bottom:12px" onclick="activarAvisos(this)">Activar avisos con sonido</button>` : '') + (AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>'));
   const ids = AVISOS.filter(a => !a.leida).map(a => a.id);
   if (ids.length) ACC.leerNotificaciones({ ids }).then(refrescarAvisos).catch(() => {});
 }
 function abrirAviso(id){
   const a = AVISOS.find(x => x.id === id); cerrarModal(); if (!a) return;
-  if (a.tipo === 'nuevo') ir('nuevos'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
+  if (a.tipo === 'nuevo') ir('nuevos'); else if (a.tipo === 'evento') ir('eventos'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
+}
+
+/* ---------- avisos al teléfono, con la app cerrada ---------- */
+const admitePush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const prefPush = v => { try { return v === undefined ? localStorage.getItem('rgr_push') : localStorage.setItem('rgr_push', v); } catch(e){ return null; } };
+const avisosActivos = () => admitePush() && Notification.permission === 'granted' && prefPush() !== 'no';
+// En iPhone los avisos solo existen con la app instalada, por eso ahí se ofrece igual y se explica
+const pideAvisos = () => !avisosActivos() && prefPush() !== 'no' && (admitePush() ? Notification.permission !== 'denied' : esIOS() && !instalada());
+const conTiempo = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Este navegador no respondió. Intenta de nuevo')), ms))]);
+
+async function suscribir(){
+  const reg = await conTiempo(navigator.serviceWorker.ready, 10000);
+  const clave = await ACC.clavePush();
+  const bytes = Uint8Array.from(atob(clave.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+  let s = await reg.pushManager.getSubscription();
+  const suya = s && s.options.applicationServerKey && new Uint8Array(s.options.applicationServerKey);
+  if (s && (!suya || suya.length !== bytes.length || suya.some((x, i) => x !== bytes[i]))){ await s.unsubscribe(); s = null; }
+  if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:bytes });
+  await ACC.guardarPush(s.toJSON());
+}
+async function sincronizarPush(){ if (avisosActivos()) try { await suscribir(); } catch(e){ console.warn('Avisos:', e.message); } }
+async function soltarPush(){
+  if (!admitePush()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(), s = reg && await reg.pushManager.getSubscription();
+    if (s){ await conTiempo(ACC.quitarPush({ endpoint:s.endpoint }), 5000).catch(() => {}); await s.unsubscribe(); }
+  } catch(e){}
+}
+async function activarAvisos(btn){
+  if (!admitePush()){
+    if (esIOS() && !instalada()) return abrirModal('Primero instala la app', '<p style="margin-top:0">En iPhone los avisos solo funcionan con la app instalada:</p><ol class="pasos"><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> y elige <b>Agregar a inicio</b>.</li><li>Abre la app desde el ícono nuevo, entra y toca <b>Activar avisos</b>.</li></ol>');
+    return toast('Este navegador no admite avisos. Prueba con Chrome', 'err');
+  }
+  // El permiso se pide de primero: el navegador lo exige justo después del toque
+  const permiso = await Notification.requestPermission();
+  if (permiso === 'denied') return abrirModal('Los avisos están bloqueados', '<p style="margin-top:0">Los bloqueaste antes en este equipo. Para permitirlos, abre los ajustes de tu teléfono, busca esta app o tu navegador, entra en <b>Notificaciones</b> y actívalas.</p>');
+  if (permiso !== 'granted') return;
+  await conBoton(btn, async () => { prefPush('si'); try { await suscribir(); } catch(e){ prefPush(''); throw e; } cerrarModal(); toast('Avisos activados en este equipo', 'ok'); ir(S.vista); });
+}
+async function desactivarAvisos(btn){ await conBoton(btn, async () => { prefPush('no'); await soltarPush(); toast('Avisos desactivados en este equipo'); ir('cuenta'); }); }
+function tarjetaAvisos(){
+  const si = avisosActivos();
+  return `<div class="card card-cab"><div><h3>Avisos en este equipo</h3><span class="mu">${si ? 'Activados. Suenan aunque la app esté cerrada.' : 'Recibe los avisos con sonido, aunque la app esté cerrada.'}</span></div>
+    ${si ? '<button class="btn" onclick="desactivarAvisos(this)">Desactivar</button>' : '<button class="btn pri" onclick="activarAvisos(this)">Activar</button>'}</div>`;
+}
+// Timbre corto para quien tiene la app abierta sin los avisos del teléfono
+let _audio = null;
+addEventListener('pointerdown', () => { try { _audio = _audio || new (window.AudioContext || window.webkitAudioContext)(); if (_audio.state === 'suspended') _audio.resume(); } catch(e){} }, { passive:true });
+function timbre(){
+  if (!_audio || _audio.state !== 'running') return;
+  [[880, 0], [1318.5, 0.16]].forEach(([f, t]) => {
+    const o = _audio.createOscillator(), g = _audio.createGain(), i = _audio.currentTime + t;
+    o.frequency.value = f; g.gain.setValueAtTime(0, i); g.gain.linearRampToValueAtTime(0.25, i + 0.01); g.gain.exponentialRampToValueAtTime(0.001, i + 0.5);
+    o.connect(g).connect(_audio.destination); o.start(i); o.stop(i + 0.55);
+  });
+}
+// Al tocar el aviso del teléfono se abre justo lo que anuncia
+function abrirDesdeAviso(){
+  const id = Number(new URLSearchParams(location.search).get('aviso'));
+  if (!id || !S.u) return;
+  history.replaceState(null, '', location.pathname);
+  tocarAviso(id);
+}
+async function tocarAviso(id){
+  if (!S.u) return;
+  if (!AVISOS.some(a => a.id === id)) await refrescarAvisos();
+  abrirAviso(id);
+  ACC.leerNotificaciones({ ids:[id] }).then(refrescarAvisos).catch(() => {});
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data && e.data.abrir) tocarAviso(e.data.abrir); else refrescarAvisos();
+});
+
+/* =========================================================
+   CALENDARIO
+   ========================================================= */
+// Las horas de los eventos son de Venezuela (UTC-4 todo el año); se guardan en UTC para que
+// quien esté en otro país vea la hora equivalente
+function fechasEvento(e){
+  const compacta = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  if (!e.hora){
+    const f = new Date(e.fecha + 'T00:00:00Z'), g = new Date(f.getTime() + 864e5);
+    return { dia:true, ini:compacta(f).slice(0, 8), fin:compacta(g).slice(0, 8) };
+  }
+  const ini = new Date(`${e.fecha}T${e.hora.slice(0, 5)}:00-04:00`);
+  let fin = e.horaFin ? new Date(`${e.fecha}T${e.horaFin.slice(0, 5)}:00-04:00`) : new Date(ini.getTime() + 2 * 36e5);
+  if (fin <= ini) fin = new Date(fin.getTime() + 864e5); // termina después de medianoche
+  return { dia:false, ini:compacta(ini), fin:compacta(fin) };
+}
+function archivoICS(e){
+  const f = fechasEvento(e), t = v => String(v || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'), v = f.dia ? ';VALUE=DATE:' : ':';
+  const alarma = m => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + t(e.titulo), 'TRIGGER:-' + m, 'END:VALARM'];
+  // La norma pide líneas de máximo 75 bytes
+  const doblar = l => { let r = '', n = 0; for (const c of l){ const b = new TextEncoder().encode(c).length; if (n + b > 73){ r += '\r\n '; n = 1; } r += c; n += b; } return r; };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Red Global Restauracion//Eventos//ES', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    'UID:' + e.id + '@rgr', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''),
+    'DTSTART' + v + f.ini, 'DTEND' + v + f.fin, 'SUMMARY:' + t(e.titulo), 'LOCATION:' + t(e.lugar), 'DESCRIPTION:' + t(e.descripcion),
+    ...alarma('P1D'), ...(f.dia ? [] : alarma('PT2H')), 'END:VEVENT', 'END:VCALENDAR', ''].map(doblar).join('\r\n');
+}
+function calendario(id){
+  const e = EVENTOS.find(x => x.id === id), f = fechasEvento(e);
+  const g = 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action:'TEMPLATE', text:e.titulo, dates:f.ini + '/' + f.fin, details:e.descripcion || '', location:e.lugar || '' });
+  const google = `<a class="btn ${esIOS()?'':'pri'}" href="${esc(g)}" target="_blank" rel="noopener">Google Calendar</a>`;
+  const otro = `<button class="btn ${esIOS()?'pri':''}" onclick="bajarICS('${id}')">${esIOS() ? 'Calendario del iPhone' : 'Otro calendario (Outlook, Samsung, Apple)'}</button>`;
+  abrirModal('Agregar al calendario', `<p style="margin-top:0"><b>${esc(e.titulo)}</b></p><div class="cal-op">${esIOS() ? otro + google : google + otro}</div>`);
+}
+function bajarICS(id){
+  const e = EVENTOS.find(x => x.id === id), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([archivoICS(e)], { type:'text/calendar;charset=utf-8' }));
+  a.download = (e.titulo.normalize('NFD').replace(/[^\w ]/g, '').trim().replace(/ +/g, '-') || 'evento') + '.ics';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  cerrarModal(); toast('Abre el archivo descargado para guardarlo en tu calendario');
 }
 
 /* ---------- arranque ---------- */

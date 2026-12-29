@@ -41,7 +41,7 @@ const COLS = {
   etapas:   ['pilar_id','nombre','descripcion','orden','lecciones','activo'],
   perfiles: ['nombre','descripcion','color','orden','etapa_requerida_id','criterio','activo'],
   hitos:    ['nombre','orden','activo'],
-  eventos:  ['titulo','descripcion','fecha','hora','lugar','iglesia_id','publicado'],
+  eventos:  ['titulo','descripcion','fecha','hora','hora_fin','lugar','iglesia_id','publicado'],
   personas: ['iglesia_id','nombres','apellidos','cedula','sexo','fecha_nacimiento','telefono','email','direccion','fecha_ingreso','discipulador_id','perfil_id','perfil_manual','estado','notas']
 };
 // Convierte el objeto del formulario (camelCase) a una fila de la tabla (snake_case)
@@ -53,7 +53,7 @@ function fila(o, columnas){
     if (typeof v === 'string') v = v.trim();
     if (c === 'orden') v = Number(v) || 0;
     else if (c === 'lecciones') v = (v === '' || v === null) ? null : Number(v);
-    else if (v === '' && (/_id$/.test(c) || /^fecha/.test(c) || c === 'hora')) v = null;
+    else if (v === '' && (/_id$/.test(c) || /^fecha/.test(c) || /^hora/.test(c))) v = null;
     r[c] = v;
   });
   return r;
@@ -83,7 +83,9 @@ async function todos(tabla, cols, filtrar){
   return camel(out);
 }
 
-const faltaSQL = e => /Could not find the|does not exist|schema cache/i.test(e.message || '') ? new Error('Falta ejecutar 03-miembros.sql en Supabase') : fallo(e);
+const faltaSQL = e => /Could not find the|does not exist|schema cache/i.test(e.message || '') ? new Error('Falta ejecutar los códigos SQL pendientes en Supabase (03-miembros y 04-avisos-push)') : fallo(e);
+// Pide enviar a los teléfonos los avisos pendientes, sin hacer esperar a la persona
+const despachar = () => { funcionUsuarios('despachar', {}).catch(() => {}); };
 async function rpc(fn, args){ const { data, error } = await sb.rpc(fn, args); if (error) throw faltaSQL(error); return data; }
 
 async function funcionUsuarios(accion, d){
@@ -223,7 +225,7 @@ const ACC = {
   async guardarMiPerfil(d){ const f = await rpc('guardar_mi_perfil', { d }); await cargarYo(); invalidar(); return f; },
   async crearMiFicha(){ const f = await rpc('crear_mi_ficha'); await cargarYo(); invalidar(); return f; },
   async iglesiasPublicas(){ return rpc('iglesias_publicas'); },
-  async elegirIglesia(d){ const f = await rpc('elegir_iglesia', { ig: d.id }); await cargarYo(); return f; },
+  async elegirIglesia(d){ const f = await rpc('elegir_iglesia', { ig: d.id }); despachar(); await cargarYo(); return f; },
   async subirFoto(d){
     const nombre = d.personaId + '.jpg';
     const { error } = await sb.storage.from('fotos').upload(nombre, d.blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' });
@@ -242,6 +244,10 @@ const ACC = {
   async notificaciones(){ return camel(await q(sb.from('notificaciones').select('*').order('id', { ascending: false }).limit(40))); },
   async leerNotificaciones(d){ await q(sb.from('notificaciones').update({ leida: true }).in('id', d.ids)); return true; },
 
+  async clavePush(){ return (await funcionUsuarios('clave-push', {})).clave; },
+  async guardarPush(d){ await rpc('guardar_push', { p_endpoint: d.endpoint, p_p256dh: d.keys.p256dh, p_auth: d.keys.auth }); return true; },
+  async quitarPush(d){ await rpc('quitar_push', { p_endpoint: d.endpoint }); return true; },
+
   /* ----- personas nuevas por atender ----- */
   async listarNuevos(){
     exigir('ADMIN', 'SUPERVISOR', 'PASTOR');
@@ -257,9 +263,9 @@ const ACC = {
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     return { nuevos, equipo };
   },
-  async asignarNuevo(d){ await rpc('asignar_nuevo', { pid: d.id, lider: d.liderId, etapa: d.etapaId || null }); invalidar(); return true; },
-  async rechazarNuevo(d){ await rpc('rechazar_nuevo', { pid: d.id }); invalidar(); return true; },
-  async vincularFicha(d){ await rpc('vincular_ficha', { nueva: d.id, existente: d.existenteId }); invalidar(); return true; },
+  async asignarNuevo(d){ await rpc('asignar_nuevo', { pid: d.id, lider: d.liderId, etapa: d.etapaId || null }); despachar(); invalidar(); return true; },
+  async rechazarNuevo(d){ await rpc('rechazar_nuevo', { pid: d.id }); despachar(); invalidar(); return true; },
+  async vincularFicha(d){ await rpc('vincular_ficha', { nueva: d.id, existente: d.existenteId }); despachar(); invalidar(); return true; },
 
   /* ----- eventos ----- */
   async eventos(d){
@@ -279,8 +285,12 @@ const ACC = {
     if (!f.titulo) throw new Error('El título es obligatorio');
     if (!f.fecha) throw new Error('La fecha es obligatoria');
     if (YO.rol === 'PASTOR') f.iglesia_id = YO.iglesiaId;
-    if (d.id) await q(sb.from('eventos').update(f).eq('id', d.id)); else await q(sb.from('eventos').insert(f));
-    return true;
+    const { data, error } = await (d.id ? sb.from('eventos').update(f).eq('id', d.id) : sb.from('eventos').insert(f)).select('id').single();
+    if (error) throw faltaSQL(error);
+    if (!d.avisar || !f.publicado) return { avisados: null };
+    const avisados = await rpc('avisar_evento', { eid: data.id });
+    despachar();
+    return { avisados };
   },
   async eliminarEvento(d){ await q(sb.from('eventos').delete().eq('id', d.id)); return true; },
 
@@ -360,7 +370,7 @@ const ACC = {
     if (YO.rol === 'LIDER') { delete f.perfil_manual; delete f.perfil_id; }
     else { f.perfil_manual = !!d.perfilManual; if (!f.perfil_manual) delete f.perfil_id; }
     invalidar();
-    if (ex) { await q(sb.from('personas').update(f).eq('id', ex.id)); return { id: ex.id }; }
+    if (ex) { await q(sb.from('personas').update(f).eq('id', ex.id)); if (f.discipulador_id && f.discipulador_id !== ex.discipuladorId) despachar(); return { id: ex.id }; }
     const r = await q(sb.from('personas').insert(f).select('id').single());
     return { id: r.id };
   },

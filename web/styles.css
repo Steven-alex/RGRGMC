@@ -236,3 +236,6 @@ a.btn{text-decoration:none;color:var(--tx)}
 .av.nueva{background:var(--pri-s);border-color:#fdba74}
 .av span,.av small{display:block;margin-top:2px}.av small{color:var(--mu)}
 #toast{pointer-events:none}
+.ev-acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.cal-op{display:flex;flex-direction:column;gap:10px}.cal-op .btn{text-align:center;padding:12px}
+.cal-op a.btn.pri{color:#fff}

@@ -33,7 +33,8 @@ supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 1. En Supabase abre tu proyecto → **SQL Editor** → *New query*.
 2. Pega todo `supabase/schema.sql` y pulsa **Run**. (Se puede volver a ejecutar sin perder datos.)
 3. Haz lo mismo con `supabase/02-seguridad.sql`. Ejecútalo siempre después de `schema.sql`.
-4. Por último, `supabase/03-miembros.sql` (registro, eventos, carnet, fotos y avisos). El orden siempre es 1, 2, 3.
+4. Por último, `supabase/03-miembros.sql` (registro, eventos, carnet, fotos y avisos). 
+5. Y `supabase/04-avisos-push.sql` (avisos al teléfono y calendario). El orden siempre es schema, 02, 03, 04.
 
 ### 2. Función de usuarios
 1. Supabase → **Edge Functions** → *Deploy a new function* → *Via Editor*.
