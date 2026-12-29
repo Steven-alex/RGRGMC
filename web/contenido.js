@@ -11,11 +11,11 @@ function htmlDevocional(d){
     <div class="devo-texto">${esc(d.contenido)}</div>
     ${d.oracion ? `<h3>Oración</h3><div class="devo-texto">${esc(d.oracion)}</div>` : ''}
     ${d.autor ? `<p class="mu">Por ${esc(d.autor)}</p>` : ''}
-    <div class="ev-acc"><button class="btn" onclick="compartirDevocional('${d.id}')">Compartir</button>${esRol('ADMIN') ? `<button class="btn" onclick="formDevocional('${d.id}')">Editar</button>` : ''}</div></article>`;
+    <div class="ev-acc"><button class="btn" onclick="compartirDevocional('${d.id}')">Compartir</button>${puede('ADMIN','DEVOCIONAL') ? `<button class="btn" onclick="formDevocional('${d.id}')">Editar</button>` : ''}</div></article>`;
 }
 async function vDevocional(id){
   titulo('Devocional');
-  if (esRol('ADMIN')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formDevocional()">+ Devocional</button>`;
+  if (puede('ADMIN','DEVOCIONAL')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formDevocional()">+ Devocional</button>`;
   cargando();
   try {
     DEVOS = await api('devocionales');
@@ -26,8 +26,8 @@ async function vDevocional(id){
     const antes = ya.filter(d => d !== act);
     $('#vista').innerHTML = `<div class="angosto">
       ${act ? (act === ya[0] && act.fecha < hoy ? '<p class="mu">Todavía no hay devocional de hoy. Este es el último:</p>' : '') + htmlDevocional(act)
-            : `<div class="card vacio">${esRol('ADMIN') ? 'Escribe el primero con “+ Devocional”. Puedes dejar varios días programados.' : 'Pronto encontrarás aquí el devocional de cada día.'}</div>`}
-      ${otros.length ? `<div class="card"><h3>Programados</h3><p class="mu" style="margin-top:-6px">Solo los ven los administradores.</p>${otros.map(fila).join('')}</div>` : ''}
+            : `<div class="card vacio">${puede('ADMIN','DEVOCIONAL') ? 'Escribe el primero con “+ Devocional”. Puedes dejar varios días programados.' : 'Pronto encontrarás aquí el devocional de cada día.'}</div>`}
+      ${otros.length ? `<div class="card"><h3>Programados</h3><p class="mu" style="margin-top:-6px">Solo los ven quienes escriben los devocionales.</p>${otros.map(fila).join('')}</div>` : ''}
       ${antes.length ? `<div class="card"><h3>Anteriores</h3>${antes.map(fila).join('')}</div>` : ''}</div>`;
     if (id) scrollTo(0, 0);
   } catch(e){ fallaVista(e); }

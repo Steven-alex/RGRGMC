@@ -254,3 +254,11 @@ input.codigo{text-align:center;font-size:24px;letter-spacing:6px;font-variant-nu
 .devo-fila span{display:block;color:var(--mu);font-size:13px;margin-top:2px}.devo-fila:hover b{color:var(--pri2)}
 .prog-tit{font-size:18px;margin:0}.prog h3{margin:0 0 6px}.prog p{margin:8px 0 0}
 .conoce{padding-bottom:16px}
+
+/* ===== Grupos, pasos y cargos ===== */
+.gr-tit{font-size:17px;margin:20px 0 10px}.gr-tit:first-child{margin-top:0}.gr-nota{margin:-6px 0 10px}
+.gr-fila{display:block;width:100%;text-align:left;cursor:pointer;color:inherit;margin-bottom:10px}.gr-fila:hover{border-color:var(--pri)}
+.gr-fila b{display:block;font-size:16px}.gr-fila span{display:block;color:var(--mu);margin-top:2px}.gr-fila .badge{display:inline-flex}
+.gr-per{flex-wrap:wrap}.gr-asis{border:1px solid var(--bd);border-radius:10px;margin-bottom:14px;overflow:hidden}.gr-asis .asis-fila:last-child{border:0}
+.pase{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-color:#fdba74;background:var(--pri-s)}.pase>div:first-child{flex:1;min-width:220px}
+.cargos{border:1px solid var(--bd);border-radius:10px;padding:6px 14px 14px;margin:0 0 14px}.cargos legend{font-weight:600;padding:0 6px}.cargos p{margin:0 0 8px}.cargos b{display:block;margin:10px 0 4px;font-size:13px}.cargos .check{padding:5px 0}

@@ -11,10 +11,13 @@ y estadísticas de crecimiento.
 | Rol | Ve y gestiona |
 |---|---|
 | Administrador de red | Todo: iglesias, zonas, ruta, perfiles, usuarios y estadísticas globales |
-| Supervisor de zona | Las iglesias de su zona |
-| Pastor | Su iglesia; crea los usuarios de sus líderes |
-| Miembro | Se registra solo: eventos, su perfil y su carnet |
-| Líder / discipulador | Su red: sus discípulos y los discípulos de ellos |
+| Obrero principal de red | Su pilar en todas las iglesias; corrige datos |
+| Supervisor de zona | Ve las iglesias de su zona, sin modificar |
+| Pastor | Su iglesia; aprueba pasos, nombra a su equipo y crea eventos |
+| Obrero principal local | Su pilar en su iglesia; asigna consolidadores y grupos |
+| Consolidador | Las personas que le asignan, hasta completar Mi primer paso |
+| Líder de grupo | Su grupo: personas y asistencia |
+| Miembro | Se registra solo: eventos, devocional, su perfil y su carnet |
 
 ## Estructura
 
@@ -37,6 +40,7 @@ supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 5. Y `supabase/04-avisos-push.sql` (avisos al teléfono y calendario). El orden siempre es schema, 02, 03, 04, 05.
 6. `supabase/05-correo.sql` (confirmar correo y recuperar clave). En **Edge Functions → Secrets** agrega `CORREO_USUARIO` (el Gmail de la red) y `CORREO_CLAVE` (su contraseña de aplicación). Nunca los escribas en GitHub.
 7. `supabase/06-contenido.sql` (devocional diario y Conócenos). Usa las extensiones pg_cron y pg_net para avisar cada mañana.
+8. `supabase/07-cargos.sql` (cargos, grupos, pasos de pilar y alertas). Va al final; si vuelves a ejecutar uno anterior, ejecuta también este.
 
 ### 2. Función de usuarios
 1. Supabase → **Edge Functions** → *Deploy a new function* → *Via Editor*.

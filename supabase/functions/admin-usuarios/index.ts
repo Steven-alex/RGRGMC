@@ -10,12 +10,12 @@
 //    correo-prueba -> el admin comprueba que los correos salen
 //    clave-push -> llave pública para activar los avisos en un teléfono
 //    despachar  -> envía a los teléfonos los avisos pendientes
-//    guardar   -> crea o edita un usuario (admin: todos; pastor: líderes de su iglesia)
+//    guardar   -> crea o edita un usuario (admin: todos; pastor: miembros de su iglesia)
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DOMINIO = Deno.env.get("DOMINIO_USUARIOS") ?? "rgr.local";
-const ROLES = ["ADMIN", "SUPERVISOR", "PASTOR", "LIDER", "MIEMBRO"];
+const ROLES = ["ADMIN", "SUPERVISOR", "PASTOR", "MIEMBRO"];
 // Registros permitidos por hora: por conexión (alcanza para un evento con el mismo wifi) y en total
 const MAX_POR_CONEXION = 60, MAX_TOTAL = 500;
 
@@ -393,15 +393,17 @@ Deno.serve(async (req) => {
     let rol = d.rol, iglesia_id = d.iglesiaId || null, zona_id = d.zonaId || null;
     if (yo.rol === "PASTOR") {
       if (ex && (ex.iglesia_id !== yo.iglesia_id || (!["LIDER", "MIEMBRO"].includes(ex.rol) && ex.id !== yo.id))) throw new Error("No puedes editar este usuario");
-      rol = ex && ex.id === yo.id ? "PASTOR" : d.rol === "MIEMBRO" ? "MIEMBRO" : "LIDER";
+      rol = ex && ex.id === yo.id ? "PASTOR" : "MIEMBRO";
       iglesia_id = yo.iglesia_id;
       zona_id = null;
     }
     if (!ROLES.includes(rol)) throw new Error("Rol inválido");
+    if (ex?.principal && ex.id !== yo.id && !yo.principal) throw new Error("Es un administrador principal: solo otro principal puede cambiarlo");
+    if (ex?.principal && rol !== "ADMIN") throw new Error("Quítale primero el cargo de administrador principal");
     if (ex && ex.id === yo.id && rol !== yo.rol) throw new Error("No puedes cambiar tu propio rol");
     if (rol === "ADMIN") { iglesia_id = null; zona_id = null; }
     if (rol === "SUPERVISOR") { iglesia_id = null; if (!zona_id) throw new Error("El supervisor necesita una zona"); }
-    if (rol === "PASTOR" || rol === "LIDER") { zona_id = null; if (!iglesia_id) throw new Error("Selecciona la iglesia"); }
+    if (rol === "PASTOR") { zona_id = null; if (!iglesia_id) throw new Error("Selecciona la iglesia"); }
 
     const activo = d.activo === undefined ? true : !!d.activo;
     if (ex && ex.id === yo.id && !activo) throw new Error("No puedes desactivar tu propio usuario");
