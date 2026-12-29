@@ -4,9 +4,52 @@
    REGISTRO E INSTALACIÓN
    ========================================================= */
 function verRegistro(si){
-  $('#fReg').classList.toggle('oculto', !si); $('#fLogin').classList.toggle('oculto', si);
-  $(si ? '#rNom' : '#lgUsuario').focus();
+  verForm(si ? 'fReg' : 'fLogin');
 }
+function verForm(id){
+  ['fLogin','fReg','fOlvido','fNueva'].forEach(f => $('#'+f).classList.toggle('oculto', f !== id));
+  if (id === 'fOlvido' && !$('#oDato').value) $('#oDato').value = $('#lgUsuario').value;
+  $('#'+id+' input').focus();
+}
+async function conEspera(form, texto, fn){
+  const b = form.querySelector('.btn.pri'), t = b.textContent; b.disabled = true; b.textContent = texto;
+  try { await fn(); } catch(e){ err(e); } finally { b.disabled = false; b.textContent = t; }
+}
+function pedirCodigo(ev){
+  ev.preventDefault();
+  const dato = $('#oDato').value.trim();
+  conEspera(ev.target, 'Enviando…', async () => { await api('pedirCodigoClave', { dato }); $('#fNueva').reset(); $('#nDato').textContent = dato; verForm('fNueva'); });
+}
+function recuperarClave(ev){
+  ev.preventDefault();
+  const d = leerForm('fNueva'); d.dato = $('#oDato').value.trim();
+  conEspera(ev.target, 'Cambiando…', async () => { const r = await api('recuperarClave', d); ['fNueva','fOlvido'].forEach(f => $('#'+f).reset()); entrar(r); toast('Clave cambiada', 'ok'); });
+}
+
+/* ---------- confirmar mi correo ---------- */
+function formCorreo(){
+  abrirModal(S.u.correo ? 'Cambiar mi correo' : 'Confirmar mi correo', `<form id="fCo" onsubmit="enviarCodigoCorreo(event)">
+    <p style="margin-top:0">Te enviaremos un código para comprobar que el correo es tuyo.</p>
+    ${campo('Correo', `<input type="email" name="correo" autocomplete="email" autocapitalize="off" maxlength="120" required value="${esc(S.u.correo ? '' : (S.mi && S.mi.email) || '')}">`)}
+    ${campo('Tu clave actual', `<input type="password" name="clave" autocomplete="current-password" required>`)}
+    <div class="modal-pie"><button type="button" class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri">Enviar código</button></div></form>`);
+}
+function enviarCodigoCorreo(ev){
+  ev.preventDefault(); const d = leerForm('fCo');
+  conEspera(ev.target, 'Enviando…', async () => { await api('enviarCodigoCorreo', d); formCodigo(d.correo); });
+}
+function formCodigo(correo){
+  abrirModal('Escribe el código', `<form id="fCod" onsubmit="confirmarCorreo(event)">
+    <p style="margin-top:0">Lo enviamos a <b>${esc(correo)}</b>. Si no lo ves, revisa la carpeta de spam. Vence en 15 minutos.</p>
+    ${campo('Código de 6 números', `<input name="codigo" class="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>`)}
+    <div class="modal-pie"><button type="button" class="btn" onclick="cerrarModal()">Más tarde</button><button class="btn pri">Confirmar</button></div></form>`);
+}
+function confirmarCorreo(ev){
+  ev.preventDefault();
+  conEspera(ev.target, 'Confirmando…', async () => { S.u.correo = await api('confirmarCorreo', leerForm('fCod')); cerrarModal(); toast('Correo confirmado', 'ok'); ir(S.vista); });
+}
+const faltaCorreo = () => S.u.correo === '' && !S.u.debeCambiar;
+async function probarCorreo(btn){ const t = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…'; try { toast('Enviado a ' + await api('probarCorreo'), 'ok'); } catch(e){ err(e); } finally { btn.disabled = false; btn.textContent = t; } }
 async function registrarme(ev){
   ev.preventDefault();
   const d = leerForm('fReg'), b = $('#rBtn');
@@ -15,6 +58,8 @@ async function registrarme(ev){
   try {
     const r = await api('registrar', d);
     $('#fReg').reset(); entrar(r); toast('¡Te damos la bienvenida!', 'ok');
+    // La cuenta ya existe: si el correo falla, se puede confirmar después desde Mi perfil
+    if (d.correo) try { await api('enviarCodigoCorreo', { correo: d.correo, clave: d.clave }); formCodigo(d.correo); } catch(e){ err(e); }
   } catch(e){ err(e); } finally { b.disabled = false; b.textContent = 'Crear mi cuenta'; }
 }
 
@@ -156,7 +201,8 @@ async function vCuenta(){
   let f = null, igs = [], falla = '';
   try { f = await api('miFicha'); if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas'); } catch(e){ falla = e.message; }
   if (S.vista !== 'cuenta') return;
-  const instalar = tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
+  const correo = S.u.correo === undefined ? '' : `<div class="card card-cab"><div style="min-width:0"><h3>Correo para recuperar mi clave</h3><span class="mu" style="overflow-wrap:anywhere">${S.u.correo ? 'Confirmado: '+esc(S.u.correo) : 'Sin un correo confirmado no podrás recuperar tu clave tú mismo.'}</span></div><button class="btn ${S.u.correo?'':'pri'}" onclick="formCorreo()">${S.u.correo?'Cambiar':'Confirmar correo'}</button></div>`;
+  const instalar = correo + tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
   if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
   S.mi = f;
   $('#vista').innerHTML = `<div class="angosto">
@@ -204,9 +250,9 @@ async function vEventos(){
     const [evs, f] = await Promise.all([api('eventos', { pasados: EV_PASADOS }), esRol('MIEMBRO') ? api('miFicha') : null]);
     if (S.vista !== 'eventos') return;
     EVENTOS = evs;
-    const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto'].filter(Boolean) : [];
+    const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto', faltaCorreo() && 'confirma tu correo'].filter(Boolean) : [];
     $('#vista').innerHTML = `<div class="angosto">
-      ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(' y ')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
+      ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(', ').replace(/, ([^,]*)$/, ' y $1')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
       ${pideAvisos() ? `<div class="aviso card-cab"><span>Activa los avisos para enterarte de los eventos.</span><button class="btn sm" onclick="activarAvisos(this)">Activar avisos</button></div>` : ''}
       ${edita ? `<div class="tabs" style="margin-top:0"><a class="${EV_PASADOS?'':'activo'}" onclick="EV_PASADOS=false;vEventos()">Próximos</a><a class="${EV_PASADOS?'activo':''}" onclick="EV_PASADOS=true;vEventos()">Pasados</a></div>` : ''}
       ${evs.length ? evs.map(e => { const [, m, d] = e.fecha.split('-'); const dia = new Date(e.fecha+'T12:00').toLocaleDateString('es',{weekday:'long'});

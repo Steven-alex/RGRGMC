@@ -111,7 +111,7 @@ async function cargarConfig(){
   return CFG;
 }
 function publico(u){
-  return { id:u.id, usuario:u.usuario, nombre:u.nombre, rol:u.rol, iglesiaId:u.iglesiaId, zonaId:u.zonaId, personaId:u.personaId, debeCambiar:u.debeCambiar === true };
+  return { id:u.id, usuario:u.usuario, nombre:u.nombre, rol:u.rol, iglesiaId:u.iglesiaId, zonaId:u.zonaId, personaId:u.personaId, debeCambiar:u.debeCambiar === true, correo:u.correo };
 }
 function exigir(...roles){ if (!YO || !roles.includes(YO.rol)) throw new Error('No tienes permiso para esta acción'); }
 
@@ -181,6 +181,17 @@ const ACC = {
     await funcionUsuarios('registrar', d);
     return ACC.login({ usuario: d.usuario, clave: d.clave });
   },
+  async pedirCodigoClave(d){ await funcionUsuarios('clave-pedir', { dato: d.dato }); return true; },
+  async recuperarClave(d){
+    if (d.clave !== d.repite) throw new Error('Las claves no coinciden');
+    const r = await funcionUsuarios('clave-cambiar', { dato: d.dato, codigo: d.codigo, clave: d.clave });
+    const s = await ACC.login({ usuario: r.usuario, clave: d.clave });
+    await sb.auth.signOut({ scope: 'others' }); // cierra la sesión de quien estuviera usando la clave vieja
+    return s;
+  },
+  async enviarCodigoCorreo(d){ await funcionUsuarios('correo-enviar', { correo: d.correo, clave: d.clave }); return true; },
+  async confirmarCorreo(d){ const r = await funcionUsuarios('correo-confirmar', { codigo: d.codigo }); await cargarYo(); return r.correo; },
+  async probarCorreo(){ exigir('ADMIN'); return (await funcionUsuarios('correo-prueba', {})).para; },
   async cambiarClave(d){
     const { error } = await sb.auth.signInWithPassword({ email: YO.usuario + '@' + DOMINIO, password: d.actual || '' });
     if (error) throw new Error('La clave actual no es correcta');

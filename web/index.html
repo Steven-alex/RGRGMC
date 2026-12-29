@@ -29,6 +29,7 @@
       <div class="campo"><label>Usuario</label><input id="lgUsuario" autocomplete="username" autocapitalize="off" required></div>
       <div class="campo"><label>Clave</label><input id="lgClave" type="password" autocomplete="current-password" required></div>
       <button class="btn pri" style="width:100%;padding:11px" id="lgBtn">Entrar</button>
+      <p class="lg-otro"><button type="button" class="enlace" onclick="verForm('fOlvido')">¿Olvidaste tu clave?</button></p>
       <p class="lg-otro">¿Eres nuevo? <button type="button" class="enlace" onclick="verRegistro(true)">Crea tu cuenta</button></p>
     </form>
     <form id="fReg" class="oculto" onsubmit="registrarme(event)">
@@ -37,6 +38,7 @@
         <div class="campo"><label for="rApe">Apellido</label><input id="rApe" name="apellidos" autocomplete="family-name" maxlength="80" required></div>
       </div>
       <div class="campo"><label for="rTel">Teléfono (WhatsApp)</label><input id="rTel" name="telefono" type="tel" autocomplete="tel" maxlength="30" placeholder="0414 1234567" required></div>
+      <div class="campo"><label for="rCor">Correo (para recuperar tu clave si la olvidas)</label><input id="rCor" name="correo" type="email" autocomplete="email" autocapitalize="off" maxlength="120" placeholder="Opcional"></div>
       <div class="campo"><label for="rUsu">Crea un usuario</label><input id="rUsu" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="ej: maria.perez" required></div>
       <div class="campo"><label for="rCla">Crea una clave (mínimo 8, con letras y números)</label><input id="rCla" name="clave" type="password" autocomplete="new-password" required></div>
       <div class="campo"><label for="rCla2">Repite la clave</label><input id="rCla2" name="repite" type="password" autocomplete="new-password" required></div>
@@ -51,6 +53,20 @@
       <div class="campo"><label>Clave (mínimo 8, con letras y números)</label><input id="bClave" type="password" autocomplete="new-password" required></div>
       <div class="campo"><label>Repite la clave</label><input id="bClave2" type="password" autocomplete="new-password" required></div>
       <button class="btn pri" style="width:100%;padding:11px" id="bBtn">Crear administrador</button>
+    </form>
+    <form id="fOlvido" class="oculto" onsubmit="pedirCodigo(event)">
+      <p class="mu lg-izq">Te enviaremos un código al correo que confirmaste en la app.</p>
+      <div class="campo"><label for="oDato">Tu usuario o tu correo</label><input id="oDato" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="120" required></div>
+      <button class="btn pri" style="width:100%;padding:11px">Enviar código</button>
+      <p class="lg-otro"><button type="button" class="enlace" onclick="verForm('fLogin')">Volver</button></p>
+    </form>
+    <form id="fNueva" class="oculto" onsubmit="recuperarClave(event)">
+      <p class="mu lg-izq">Si <b id="nDato"></b> tiene un correo confirmado, el código llega en unos minutos. Revisa también la carpeta de spam. Si no llega, pide una clave nueva a tu pastor.</p>
+      <div class="campo"><label for="nCod">Código de 6 números</label><input id="nCod" name="codigo" class="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></div>
+      <div class="campo"><label for="nCla">Clave nueva (mínimo 8, con letras y números)</label><input id="nCla" name="clave" type="password" autocomplete="new-password" required></div>
+      <div class="campo"><label for="nCla2">Repite la clave nueva</label><input id="nCla2" name="repite" type="password" autocomplete="new-password" required></div>
+      <button class="btn pri" style="width:100%;padding:11px">Cambiar clave y entrar</button>
+      <p class="lg-otro"><button type="button" class="enlace" onclick="verForm('fOlvido')">Pedir otro código</button></p>
     </form>
     <button type="button" id="btnInstalar" class="btn oculto" onclick="instalarApp()">Instalar la app en este teléfono</button>
   </div>

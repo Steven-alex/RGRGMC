@@ -5,6 +5,9 @@
 //  Acciones:
 //    bootstrap -> crea el primer administrador (solo si no hay usuarios)
 //    registrar -> una persona crea su propia cuenta de MIEMBRO (sin cargo ni acceso a datos)
+//    correo-enviar / correo-confirmar -> confirma el correo de una persona con un código
+//    clave-pedir / clave-cambiar      -> recupera la clave con un código enviado a ese correo
+//    correo-prueba -> el admin comprueba que los correos salen
 //    clave-push -> llave pública para activar los avisos en un teléfono
 //    despachar  -> envía a los teléfonos los avisos pendientes
 //    guardar   -> crea o edita un usuario (admin: todos; pastor: líderes de su iglesia)
@@ -36,6 +39,88 @@ function validarClave(c: string, usuario: string) {
   if (c.length < 8) throw new Error("La clave debe tener al menos 8 caracteres");
   if (!/[a-z]/i.test(c) || !/[0-9]/.test(c)) throw new Error("La clave debe combinar letras y números");
   if (c.toLowerCase().includes(usuario)) throw new Error("La clave no puede contener el nombre de usuario");
+}
+
+/* ============================================================
+   Correos (desde el Gmail de la red, con sus datos en los Secrets)
+     CORREO_USUARIO  la dirección de Gmail
+     CORREO_CLAVE    su contraseña de aplicación de 16 letras
+   ============================================================ */
+const env = (k: string) => (Deno.env.get(k) ?? "").trim();
+const hayCorreo = () => !!env("CORREO_USUARIO") && !!env("CORREO_CLAVE");
+const SIN_CORREO = "El envío de correos todavía no está activado. Pide una clave nueva a tu pastor o al administrador";
+const htm = (t: string) => t.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const validarCorreo = (c: string) => {
+  if (c.length > 120 || !/^[^\s@<>",;:()\\]+@[^\s@<>",;:()\\]+\.[a-z]{2,}$/.test(c)) throw new Error("Ese correo no parece válido. Revísalo");
+};
+
+async function enviarCorreo(para: string, asunto: string, parrafos: string[], codigo = "") {
+  const { default: nodemailer } = await import("npm:nodemailer@7.0.11");
+  const puerto = Number(env("CORREO_PUERTO") || 465);
+  const t = nodemailer.createTransport({
+    host: env("CORREO_SERVIDOR") || "smtp.gmail.com", port: puerto, secure: puerto === 465,
+    auth: { user: env("CORREO_USUARIO"), pass: env("CORREO_CLAVE").replace(/\s/g, "") },
+    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 20_000,
+  });
+  const fin = "Si no lo pediste tú, ignora este correo y no compartas el código con nadie.";
+  try {
+    await t.sendMail({
+      from: { name: "Red Global Restauración", address: env("CORREO_USUARIO") }, to: para, subject: asunto,
+      text: [parrafos[0], codigo, ...parrafos.slice(1), codigo ? fin : ""].filter(Boolean).join("\n\n"),
+      html: `<div style="font-family:Arial,sans-serif;max-width:460px;margin:auto;color:#0f172a;font-size:16px;line-height:1.5">
+        <div style="background:#0a0a0a;color:#ffffff;padding:18px 22px;border-bottom:4px solid #f97316;font-weight:bold">Red Global Restauración</div>
+        <div style="padding:22px;border:1px solid #e2e8f0;border-top:0"><p style="margin-top:0">${htm(parrafos[0])}</p>
+        ${codigo ? `<p style="font-size:32px;font-weight:bold;letter-spacing:6px;text-align:center;background:#fff7ed;padding:14px;margin:18px 0">${codigo}</p>` : ""}
+        ${parrafos.slice(1).map((x) => `<p>${htm(x)}</p>`).join("")}
+        ${codigo ? `<p style="color:#64748b;font-size:14px;margin-bottom:0">${fin}</p>` : ""}</div></div>`,
+    });
+  } finally { t.close(); }
+}
+
+function codigoNuevo() {
+  const n = new Uint32Array(1);
+  do crypto.getRandomValues(n); while (n[0] >= 4_294_000_000); // evita favorecer algunos números
+  return String(n[0] % 1_000_000).padStart(6, "0");
+}
+// Huella con la llave privada: sin ella no se puede adivinar el código aunque alguien vea la tabla
+async function huellaCodigo(usuario: string, tipo: string, codigo: string) {
+  const k = await crypto.subtle.importKey("raw", utf8(env("SUPABASE_SERVICE_ROLE_KEY")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return a64(new Uint8Array(await crypto.subtle.sign("HMAC", k, utf8(`${usuario}|${tipo}|${codigo}`))));
+}
+async function mandarCodigo(sb: any, u: { id: string; usuario: string }, tipo: "correo" | "clave", para: string) {
+  const codigo = codigoNuevo();
+  const { data, error } = await sb.rpc("crear_codigo", { p_usuario: u.id, p_tipo: tipo, p_correo: para, p_huella: await huellaCodigo(u.id, tipo, codigo) });
+  if (error) throw new Error("Falta ejecutar 05-correo.sql en Supabase");
+  if (!data) throw new Error("Ya se enviaron varios códigos. Espera una hora e intenta de nuevo");
+  await enviarCorreo(para, `${codigo} es tu código de la Red Global Restauración`, [
+    tipo === "clave" ? "Usa este código para crear una clave nueva:" : "Usa este código para confirmar tu correo:",
+    `Tu usuario es: ${u.usuario}. El código vence en 15 minutos.`,
+  ], codigo);
+}
+function explicarCorreo(e: any): Error {
+  const m = String(e?.message ?? e);
+  if (e?.code === "EAUTH" || /Invalid login|BadCredentials|Application-specific/i.test(m)) return new Error("Gmail rechazó la contraseña de aplicación. Revisa CORREO_USUARIO y CORREO_CLAVE");
+  if (["ETIMEDOUT", "ECONNECTION", "ESOCKET", "EDNS"].includes(e?.code)) return new Error("No se pudo conectar con el servidor de correo. Intenta de nuevo en unos minutos");
+  if (e?.code === "EENVELOPE") return new Error("Ese correo no existe o no acepta mensajes");
+  return e instanceof Error ? e : new Error(m);
+}
+// Sigue trabajando después de responder, para que el tiempo de respuesta no revele si un usuario existe
+function enSegundoPlano(p: Promise<unknown>) {
+  const s = p.catch((e) => console.error("Correo no enviado:", (e as Error).message));
+  const r = (globalThis as any).EdgeRuntime;
+  return r?.waitUntil ? void r.waitUntil(s) : s;
+}
+// Se puede recuperar con el usuario o con el correo confirmado
+async function buscarPorDato(sb: any, dato: string) {
+  const { data, error } = await sb.from("usuarios").select("id, usuario, correo").eq("activo", true).neq("correo", "")
+    .eq(dato.includes("@") ? "correo" : "usuario", dato).order("usuario").limit(20);
+  if (error) throw new Error("Falta ejecutar 05-correo.sql en Supabase");
+  return data as { id: string; usuario: string; correo: string }[];
+}
+async function huellaConexion(req: Request) {
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "desconocida";
+  const h = await crypto.subtle.digest("SHA-256", utf8("rgr|" + ip));
+  return Array.from(new Uint8Array(h)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /* ============================================================
@@ -170,12 +255,10 @@ Deno.serve(async (req) => {
       if (usuario.length > 40) throw new Error("El usuario es demasiado largo");
       validarClave(clave, usuario);
 
-      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "desconocida";
-      const huella = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("rgr|" + ip));
-      const origen = Array.from(new Uint8Array(huella)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const origen = await huellaConexion(req);
       const desde = new Date(Date.now() - 3600_000).toISOString();
       await sb.from("registros_intentos").delete().lt("fecha", desde);
-      const total = await sb.from("registros_intentos").select("id", { count: "exact", head: true });
+      const total = await sb.from("registros_intentos").select("id", { count: "exact", head: true }).not("origen", "like", "c:%");
       const mios = await sb.from("registros_intentos").select("id", { count: "exact", head: true }).eq("origen", origen);
       if (total.error || mios.error) throw new Error("El registro no está disponible en este momento");
       if ((mios.count ?? 0) >= MAX_POR_CONEXION || (total.count ?? 0) >= MAX_TOTAL) {
@@ -202,6 +285,47 @@ Deno.serve(async (req) => {
       return responder({ ok: true });
     }
 
+    /* ---------- Recuperar la clave (sin sesión) ---------- */
+    if (d.accion === "clave-pedir" || d.accion === "clave-cambiar") {
+      const dato = txt(d.dato).toLowerCase().slice(0, 120);
+      if (!dato) throw new Error("Escribe tu usuario o tu correo");
+      if (!hayCorreo()) throw new Error(SIN_CORREO);
+      const origen = "c:" + await huellaConexion(req);
+      await sb.from("registros_intentos").delete().lt("fecha", new Date(Date.now() - 3600_000).toISOString());
+      const mios = await sb.from("registros_intentos").select("id", { count: "exact", head: true }).eq("origen", origen);
+      if (mios.error || (mios.count ?? 0) >= 60) throw new Error("Hay demasiados intentos en este momento. Prueba dentro de una hora");
+      await sb.from("registros_intentos").insert({ origen });
+
+      if (d.accion === "clave-pedir") {
+        await enSegundoPlano((async () => {
+          const us = await buscarPorDato(sb, dato);
+          if (us.length === 1) await mandarCodigo(sb, us[0], "clave", us[0].correo);
+          else if (us.length > 1) {
+            // Una familia puede compartir correo: se le recuerda qué usuarios tiene
+            const ok = await sb.rpc("crear_codigo", { p_usuario: us[0].id, p_tipo: "clave", p_correo: dato, p_huella: "-" });
+            if (ok.data) await enviarCorreo(dato, "Tus usuarios de la Red Global Restauración", [
+              "Con este correo hay varios usuarios: " + us.map((x) => x.usuario).join(", ") + ".",
+              "Vuelve a la app, toca “¿Olvidaste tu clave?” y escribe el usuario que quieres recuperar."]);
+          }
+        })());
+        return responder({ ok: true });
+      }
+
+      const clave = String(d.clave ?? ""), us = await buscarPorDato(sb, dato);
+      validarClave(clave, us.length === 1 ? us[0].usuario : dato);
+      const malo = new Error("El código no es correcto o ya venció");
+      if (us.length !== 1) throw malo;
+      const { data: correoOk, error: e1 } = await sb.rpc("usar_codigo", { p_usuario: us[0].id, p_tipo: "clave", p_huella: await huellaCodigo(us[0].id, "clave", txt(d.codigo).replace(/\D/g, "")) });
+      if (e1) throw e1;
+      if (!correoOk) throw malo;
+      const { error: e2 } = await sb.auth.admin.updateUserById(us[0].id, { password: clave });
+      if (e2) throw e2;
+      await sb.from("usuarios").update({ debe_cambiar: false, modificado_por: us[0].id }).eq("id", us[0].id);
+      await enSegundoPlano(enviarCorreo(us[0].correo, "Tu clave fue cambiada", [
+        `La clave del usuario ${us[0].usuario} se acaba de cambiar.`, "Si no fuiste tú, avisa de inmediato a tu pastor o al administrador."]));
+      return responder({ ok: true, usuario: us[0].usuario });
+    }
+
     /* ---------- Quién llama ---------- */
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: quien } = await sb.auth.getUser(token);
@@ -211,6 +335,32 @@ Deno.serve(async (req) => {
 
     if (d.accion === "clave-push") return responder({ ok: true, clave: (await llavesPush(sb)).publica });
     if (d.accion === "despachar") return responder({ ok: true, enviados: await despachar(sb) });
+
+    /* ---------- Confirmar mi correo ---------- */
+    if (d.accion === "correo-enviar") {
+      const para = txt(d.correo).toLowerCase();
+      validarCorreo(para);
+      if (!hayCorreo()) throw new Error("El envío de correos todavía no está activado");
+      // Se pide la clave: quien encuentre un teléfono abierto no puede poner su propio correo
+      const prueba = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
+      const { error: e1 } = await prueba.auth.signInWithPassword({ email: correo(yo.usuario), password: String(d.clave ?? "") });
+      if (e1) throw new Error("Tu clave no es correcta");
+      await prueba.auth.signOut({ scope: "local" }).catch(() => {});
+      try { await mandarCodigo(sb, yo, "correo", para); } catch (e) { throw explicarCorreo(e); }
+      return responder({ ok: true });
+    }
+    if (d.accion === "correo-confirmar") {
+      const { data, error } = await sb.rpc("usar_codigo", { p_usuario: yo.id, p_tipo: "correo", p_huella: await huellaCodigo(yo.id, "correo", txt(d.codigo).replace(/\D/g, "")) });
+      if (error) throw error;
+      if (!data) throw new Error("El código no es correcto o ya venció");
+      return responder({ ok: true, correo: data });
+    }
+    if (d.accion === "correo-prueba") {
+      if (yo.rol !== "ADMIN") throw new Error("No tienes permiso para esta acción");
+      if (!hayCorreo()) throw new Error("Faltan CORREO_USUARIO y CORREO_CLAVE en los Secrets de Supabase");
+      try { await enviarCorreo(env("CORREO_USUARIO"), "Prueba de la Red Global Restauración", ["El envío de correos de la app funciona."]); } catch (e) { throw explicarCorreo(e); }
+      return responder({ ok: true, para: env("CORREO_USUARIO") });
+    }
 
     if (!["ADMIN", "PASTOR"].includes(yo.rol)) throw new Error("No tienes permiso para esta acción");
 

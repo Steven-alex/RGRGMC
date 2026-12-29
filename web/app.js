@@ -67,7 +67,7 @@ async function mostrarLogin(){
   $('#app').classList.add('oculto'); $('#login').classList.remove('oculto');
   try {
     const hay = await api('hayUsuarios');
-    $('#fLogin').classList.toggle('oculto', !hay); $('#fReg').classList.add('oculto');
+    $('#fLogin').classList.toggle('oculto', !hay); ['fReg','fOlvido','fNueva'].forEach(f => $('#'+f).classList.add('oculto'));
     $('#fBoot').classList.toggle('oculto', hay);
     $('#lgCargando').classList.add('oculto');
   } catch(e){ $('#lgCargando').textContent = 'No se pudo conectar con la base de datos: ' + e.message; }
@@ -698,6 +698,8 @@ async function vSeguridad(){
   $('#vista').innerHTML = `
     <div class="card"><div class="card-cab"><h3>Respaldo de los datos</h3><button class="btn pri" onclick="descargarRespaldo(this)">Descargar respaldo</button></div>
       <p class="mu" style="margin:0">Guarda un archivo con todos los datos de la red, sin claves. Contiene información personal: guárdalo en un lugar privado.</p></div>
+    <div class="card"><div class="card-cab"><h3>Envío de correos</h3><button class="btn" onclick="probarCorreo(this)">Enviar correo de prueba</button></div>
+      <p class="mu" style="margin:0">Se usa para confirmar correos y recuperar claves. La prueba llega al mismo Gmail de la red.</p></div>
     <div class="card"><h3>Bitácora</h3><p class="mu" style="margin-top:0">Los últimos 200 cambios. Nadie puede editarla ni borrarla desde la app.</p>
       <div class="filtros">
         ${campo('Qué', `<select id="bTabla" onchange="cargarBitacora()"><option value="">Todo</option>${Object.keys(TABLA_TXT).map(t=>`<option value="${t}" ${F_BIT.tabla===t?'selected':''}>${TABLA_TXT[t]}</option>`).join('')}</select>`)}
