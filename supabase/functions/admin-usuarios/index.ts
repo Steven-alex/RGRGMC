@@ -285,6 +285,14 @@ Deno.serve(async (req) => {
       return responder({ ok: true });
     }
 
+    /* ---------- El reloj de la base pide enviar los avisos pendientes ---------- */
+    if (d.accion === "despachar" && d.llave) {
+      const { data } = await sb.from("config_privada").select("valor").eq("clave", "llave_reloj").maybeSingle();
+      const huella = async (t: string) => a64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(t))));
+      if (!data?.valor || await huella(String(d.llave)) !== await huella(data.valor)) throw new Error("No tienes permiso para esta acción");
+      return responder({ ok: true, enviados: await despachar(sb) });
+    }
+
     /* ---------- Recuperar la clave (sin sesión) ---------- */
     if (d.accion === "clave-pedir" || d.accion === "clave-cambiar") {
       const dato = txt(d.dato).toLowerCase().slice(0, 120);

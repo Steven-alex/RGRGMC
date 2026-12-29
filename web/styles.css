@@ -242,3 +242,15 @@ a.btn{text-decoration:none;color:var(--tx)}
 .lg-izq{text-align:left;margin:0 0 14px!important;line-height:1.45}
 input.codigo{text-align:center;font-size:24px;letter-spacing:6px;font-variant-numeric:tabular-nums}
 .sin-correo .solo-correo{display:none}
+
+/* ===== Devocional y Conócenos ===== */
+.lg-conoce{width:100%;margin-top:18px}
+.devo h2{margin:2px 0 14px;font-size:24px;line-height:1.2;text-wrap:balance}.devo h3{margin:20px 0 6px}
+.devo-fecha{margin:0;color:var(--pri2);font-weight:600}
+.devo blockquote{margin:0 0 18px;padding:16px 18px;background:var(--pri-s);border-radius:10px}
+.devo blockquote p{margin:0 0 6px;font-size:17px;line-height:1.5;white-space:pre-line}.devo cite{font-style:normal;font-weight:600;color:var(--pri2)}
+.devo-texto{white-space:pre-line;overflow-wrap:anywhere;font-size:16px;line-height:1.6;max-width:65ch}
+.devo-fila{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--bd);padding:11px 0;cursor:pointer;color:inherit}
+.devo-fila span{display:block;color:var(--mu);font-size:13px;margin-top:2px}.devo-fila:hover b{color:var(--pri2)}
+.prog-tit{font-size:18px;margin:0}.prog h3{margin:0 0 6px}.prog p{margin:8px 0 0}
+.conoce{padding-bottom:16px}

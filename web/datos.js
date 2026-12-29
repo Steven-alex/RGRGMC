@@ -42,6 +42,8 @@ const COLS = {
   perfiles: ['nombre','descripcion','color','orden','etapa_requerida_id','criterio','activo'],
   hitos:    ['nombre','orden','activo'],
   eventos:  ['titulo','descripcion','fecha','hora','hora_fin','lugar','iglesia_id','publicado'],
+  devocionales: ['fecha','titulo','cita','versiculo','contenido','oracion','autor','publicado'],
+  programas: ['nombre','descripcion','direccion','telefono','enlace','orden','activo'],
   personas: ['iglesia_id','nombres','apellidos','cedula','sexo','fecha_nacimiento','telefono','email','direccion','fecha_ingreso','discipulador_id','perfil_id','perfil_manual','estado','notas']
 };
 // Convierte el objeto del formulario (camelCase) a una fila de la tabla (snake_case)
@@ -83,7 +85,7 @@ async function todos(tabla, cols, filtrar){
   return camel(out);
 }
 
-const faltaSQL = e => /Could not find the|does not exist|schema cache/i.test(e.message || '') ? new Error('Falta ejecutar los códigos SQL pendientes en Supabase (03-miembros y 04-avisos-push)') : fallo(e);
+const faltaSQL = e => /Could not find the|does not exist|schema cache/i.test(e.message || '') ? new Error('Falta ejecutar los códigos SQL pendientes en Supabase (03-miembros, 04-avisos-push y 06-contenido)') : fallo(e);
 // Pide enviar a los teléfonos los avisos pendientes, sin hacer esperar a la persona
 const despachar = () => { funcionUsuarios('despachar', {}).catch(() => {}); };
 async function rpc(fn, args){ const { data, error } = await sb.rpc(fn, args); if (error) throw faltaSQL(error); return data; }
@@ -305,6 +307,42 @@ const ACC = {
   },
   async eliminarEvento(d){ await q(sb.from('eventos').delete().eq('id', d.id)); return true; },
 
+  /* ----- devocional diario ----- */
+  async devocionales(){
+    const { data, error } = await sb.from('devocionales').select('*').order('fecha', { ascending: false }).limit(60);
+    if (error) throw faltaSQL(error);
+    return camel(data);
+  },
+  async guardarDevocional(d){
+    exigir('ADMIN');
+    const f = fila(d, COLS.devocionales);
+    if (!f.fecha) throw new Error('La fecha es obligatoria');
+    if (!f.titulo) throw new Error('El título es obligatorio');
+    if (!f.contenido) throw new Error('Escribe la reflexión');
+    const { error } = await (d.id ? sb.from('devocionales').update(f).eq('id', d.id) : sb.from('devocionales').insert(f));
+    if (error) throw /devocionales_fecha_key/.test(error.message) ? new Error('Ya hay un devocional para esa fecha. Elige otro día') : faltaSQL(error);
+    const n = await rpc('publicar_devocional');
+    if (n) despachar();
+    return n;
+  },
+  async eliminarDevocional(d){ exigir('ADMIN'); await q(sb.from('devocionales').delete().eq('id', d.id)); return true; },
+
+  /* ----- Conócenos (funciona sin sesión) ----- */
+  async infoRed(){
+    const [t, p] = await Promise.all([sb.from('red_info').select('*'), sb.from('programas').select('*').order('orden').order('nombre')]);
+    if (t.error || p.error) throw faltaSQL(t.error || p.error);
+    return { textos: Object.fromEntries(t.data.map(x => [x.clave, x.texto])), programas: p.data };
+  },
+  async guardarInfo(d){ exigir('ADMIN'); await q(sb.from('red_info').upsert({ clave: d.clave, texto: txt(d.texto) })); return true; },
+  async guardarPrograma(d){
+    exigir('ADMIN');
+    const f = fila(d, COLS.programas);
+    if (!f.nombre) throw new Error('El nombre es obligatorio');
+    if (f.enlace && !/^https?:\/\//i.test(f.enlace)) f.enlace = 'https://' + f.enlace.replace(/^@/, 'instagram.com/');
+    if (d.id) await q(sb.from('programas').update(f).eq('id', d.id)); else await q(sb.from('programas').insert(f));
+    return true;
+  },
+
   /* ----- seguridad (solo admin) ----- */
   async bitacora(d){
     exigir('ADMIN');
@@ -317,7 +355,7 @@ const ACC = {
   },
   async respaldo(){
     exigir('ADMIN');
-    const tablas = ['zonas','iglesias','pilares','etapas','perfiles','hitos','personas','usuarios','avances','asistencias','hitos_persona','eventos'];
+    const tablas = ['zonas','iglesias','pilares','etapas','perfiles','hitos','personas','usuarios','avances','asistencias','hitos_persona','eventos','devocionales','programas'];
     const r = { generado: new Date().toISOString(), tablas: {} };
     for (const t of tablas) r.tablas[t] = await todos(t);
     return r;

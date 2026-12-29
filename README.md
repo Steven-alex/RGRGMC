@@ -36,6 +36,7 @@ supabase/functions/admin-usuarios/index.ts → crea y edita usuarios
 4. Por último, `supabase/03-miembros.sql` (registro, eventos, carnet, fotos y avisos). 
 5. Y `supabase/04-avisos-push.sql` (avisos al teléfono y calendario). El orden siempre es schema, 02, 03, 04, 05.
 6. `supabase/05-correo.sql` (confirmar correo y recuperar clave). En **Edge Functions → Secrets** agrega `CORREO_USUARIO` (el Gmail de la red) y `CORREO_CLAVE` (su contraseña de aplicación). Nunca los escribas en GitHub.
+7. `supabase/06-contenido.sql` (devocional diario y Conócenos). Usa las extensiones pg_cron y pg_net para avisar cada mañana.
 
 ### 2. Función de usuarios
 1. Supabase → **Edge Functions** → *Deploy a new function* → *Via Editor*.

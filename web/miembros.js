@@ -254,7 +254,7 @@ async function vEventos(){
     const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto', faltaCorreo() && 'confirma tu correo'].filter(Boolean) : [];
     $('#vista').innerHTML = `<div class="angosto">
       ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(', ').replace(/, ([^,]*)$/, ' y $1')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
-      ${pideAvisos() ? `<div class="aviso card-cab"><span>Activa los avisos para enterarte de los eventos.</span><button class="btn sm" onclick="activarAvisos(this)">Activar avisos</button></div>` : ''}
+      ${pideAvisos() ? `<div class="aviso card-cab"><span>Activa los avisos para recibir los eventos y el devocional de cada día.</span><button class="btn sm" onclick="activarAvisos(this)">Activar avisos</button></div>` : ''}
       ${edita ? `<div class="tabs" style="margin-top:0"><a class="${EV_PASADOS?'':'activo'}" onclick="EV_PASADOS=false;vEventos()">Próximos</a><a class="${EV_PASADOS?'activo':''}" onclick="EV_PASADOS=true;vEventos()">Pasados</a></div>` : ''}
       ${evs.length ? evs.map(e => { const [, m, d] = e.fecha.split('-'); const dia = new Date(e.fecha+'T12:00').toLocaleDateString('es',{weekday:'long'});
         return `<article class="card evento"><div class="ev-fecha"><b>${Number(d)}</b><span>${MESES[Number(m)-1]}</span></div>
@@ -360,7 +360,7 @@ async function verAvisos(){
 }
 function abrirAviso(id){
   const a = AVISOS.find(x => x.id === id); cerrarModal(); if (!a) return;
-  if (a.tipo === 'nuevo') ir('nuevos'); else if (a.tipo === 'evento') ir('eventos'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
+  if (a.tipo === 'nuevo') ir('nuevos'); else if (a.tipo === 'evento') ir('eventos'); else if (a.tipo === 'devocional') ir('devocional'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
 }
 
 /* ---------- avisos al teléfono, con la app cerrada ---------- */

@@ -117,20 +117,22 @@ const MENU = [
   { id:'personas', ico:'👥', txt:'Discípulos', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] },
   { id:'nuevos', ico:'🙋', txt:'Nuevos', roles:['ADMIN','SUPERVISOR','PASTOR'] },
   { id:'asistencia', ico:'✅', txt:'Asistencia', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER'] },
+  { id:'devocional', ico:'📖', txt:'Devocional', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
   { id:'eventos', ico:'📅', txt:'Eventos', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
   { id:'iglesias', ico:'⛪', txt:'Zonas e iglesias', roles:['ADMIN'] },
   { id:'usuarios', ico:'🔐', txt:'Usuarios', roles:['ADMIN','PASTOR'] },
   { id:'config', ico:'🧭', txt:'Ruta y perfiles', roles:['ADMIN'] },
   { id:'seguridad', ico:'🛡️', txt:'Seguridad', roles:['ADMIN'] },
   { id:'carnet', ico:'🪪', txt:'Mi carnet', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
-  { id:'cuenta', ico:'👤', txt:'Mi perfil', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] }
+  { id:'cuenta', ico:'👤', txt:'Mi perfil', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] },
+  { id:'conocenos', ico:'🕊️', txt:'Conócenos', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'] }
 ];
 function armarMenu(){
   $('#nav').innerHTML = MENU.filter(m => m.roles.includes(S.u.rol))
     .map(m => `<a data-v="${m.id}" onclick="ir('${m.id}')"><span>${m.ico}</span>${m.txt}</a>`).join('');
 }
 function armarNavMovil(){
-  const items = esRol('MIEMBRO') ? [['eventos','📅','Eventos'],['carnet','🪪','Mi carnet'],['cuenta','👤','Mi perfil']] : [['dashboard','📊','Inicio'],['personas','👥','Discípulos'],['asistencia','✅','Asistencia']];
+  const items = esRol('MIEMBRO') ? [['devocional','📖','Devocional'],['eventos','📅','Eventos'],['carnet','🪪','Mi carnet'],['cuenta','👤','Mi perfil']] : [['dashboard','📊','Inicio'],['personas','👥','Discípulos'],['asistencia','✅','Asistencia']];
   $('#navMovil').innerHTML = items.map(i => `<a data-v="${i[0]}" onclick="ir('${i[0]}')"><span>${i[1]}</span>${i[2]}</a>`).join('') +
     `<a onclick="menuMovil(true)"><span>☰</span>Más</a>`;
 }
@@ -140,7 +142,7 @@ function ir(v, arg){
   S.vista = v; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
   $('#topAcc').innerHTML = '';
-  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet }[v];
+  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet, devocional:vDevocional, conocenos:vConocenos }[v];
   r(arg);
   window.scrollTo(0,0);
 }
@@ -691,7 +693,7 @@ new MutationObserver(() => { cancelAnimationFrame(_adaptar); _adaptar = requestA
 /* =========================================================
    SEGURIDAD (admin): bitácora y respaldo
    ========================================================= */
-const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia', eventos:'Evento' };
+const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia', eventos:'Evento', devocionales:'Devocional', programas:'Programa', red_info:'Conócenos' };
 let F_BIT = { tabla:'', operacion:'' };
 async function vSeguridad(){
   titulo('Seguridad');
