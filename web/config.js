@@ -9,5 +9,7 @@ window.CONFIG = {
   SUPABASE_URL: 'https://nqcglqzwraykctdqktvo.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_v75r6b67cMYcSaaEmlJaYw_c7HhZjRL',
   // Dominio interno para convertir "usuario" en correo (no se envían correos)
-  DOMINIO_USUARIOS: 'rgr.local'
+  DOMINIO_USUARIOS: 'rgr.local',
+  // Pasar a true cuando esté conectado el Gmail de la red (05-correo.sql + Secrets + función)
+  CORREO_ACTIVO: false
 };

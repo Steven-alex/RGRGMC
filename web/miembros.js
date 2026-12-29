@@ -48,7 +48,8 @@ function confirmarCorreo(ev){
   ev.preventDefault();
   conEspera(ev.target, 'Confirmando…', async () => { S.u.correo = await api('confirmarCorreo', leerForm('fCod')); cerrarModal(); toast('Correo confirmado', 'ok'); ir(S.vista); });
 }
-const faltaCorreo = () => S.u.correo === '' && !S.u.debeCambiar;
+document.body.classList.toggle('sin-correo', !CONFIG.CORREO_ACTIVO);
+const faltaCorreo = () => CONFIG.CORREO_ACTIVO && S.u.correo === '' && !S.u.debeCambiar;
 async function probarCorreo(btn){ const t = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…'; try { toast('Enviado a ' + await api('probarCorreo'), 'ok'); } catch(e){ err(e); } finally { btn.disabled = false; btn.textContent = t; } }
 async function registrarme(ev){
   ev.preventDefault();
@@ -201,7 +202,7 @@ async function vCuenta(){
   let f = null, igs = [], falla = '';
   try { f = await api('miFicha'); if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas'); } catch(e){ falla = e.message; }
   if (S.vista !== 'cuenta') return;
-  const correo = S.u.correo === undefined ? '' : `<div class="card card-cab"><div style="min-width:0"><h3>Correo para recuperar mi clave</h3><span class="mu" style="overflow-wrap:anywhere">${S.u.correo ? 'Confirmado: '+esc(S.u.correo) : 'Sin un correo confirmado no podrás recuperar tu clave tú mismo.'}</span></div><button class="btn ${S.u.correo?'':'pri'}" onclick="formCorreo()">${S.u.correo?'Cambiar':'Confirmar correo'}</button></div>`;
+  const correo = !CONFIG.CORREO_ACTIVO || S.u.correo === undefined ? '' : `<div class="card card-cab"><div style="min-width:0"><h3>Correo para recuperar mi clave</h3><span class="mu" style="overflow-wrap:anywhere">${S.u.correo ? 'Confirmado: '+esc(S.u.correo) : 'Sin un correo confirmado no podrás recuperar tu clave tú mismo.'}</span></div><button class="btn ${S.u.correo?'':'pri'}" onclick="formCorreo()">${S.u.correo?'Cambiar':'Confirmar correo'}</button></div>`;
   const instalar = correo + tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
   if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
   S.mi = f;

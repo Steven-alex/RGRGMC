@@ -29,7 +29,7 @@
       <div class="campo"><label>Usuario</label><input id="lgUsuario" autocomplete="username" autocapitalize="off" required></div>
       <div class="campo"><label>Clave</label><input id="lgClave" type="password" autocomplete="current-password" required></div>
       <button class="btn pri" style="width:100%;padding:11px" id="lgBtn">Entrar</button>
-      <p class="lg-otro"><button type="button" class="enlace" onclick="verForm('fOlvido')">¿Olvidaste tu clave?</button></p>
+      <p class="lg-otro solo-correo"><button type="button" class="enlace" onclick="verForm('fOlvido')">¿Olvidaste tu clave?</button></p>
       <p class="lg-otro">¿Eres nuevo? <button type="button" class="enlace" onclick="verRegistro(true)">Crea tu cuenta</button></p>
     </form>
     <form id="fReg" class="oculto" onsubmit="registrarme(event)">
@@ -38,7 +38,7 @@
         <div class="campo"><label for="rApe">Apellido</label><input id="rApe" name="apellidos" autocomplete="family-name" maxlength="80" required></div>
       </div>
       <div class="campo"><label for="rTel">Teléfono (WhatsApp)</label><input id="rTel" name="telefono" type="tel" autocomplete="tel" maxlength="30" placeholder="0414 1234567" required></div>
-      <div class="campo"><label for="rCor">Correo (para recuperar tu clave si la olvidas)</label><input id="rCor" name="correo" type="email" autocomplete="email" autocapitalize="off" maxlength="120" placeholder="Opcional"></div>
+      <div class="campo solo-correo"><label for="rCor">Correo (para recuperar tu clave si la olvidas)</label><input id="rCor" name="correo" type="email" autocomplete="email" autocapitalize="off" maxlength="120" placeholder="Opcional"></div>
       <div class="campo"><label for="rUsu">Crea un usuario</label><input id="rUsu" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="ej: maria.perez" required></div>
       <div class="campo"><label for="rCla">Crea una clave (mínimo 8, con letras y números)</label><input id="rCla" name="clave" type="password" autocomplete="new-password" required></div>
       <div class="campo"><label for="rCla2">Repite la clave</label><input id="rCla2" name="repite" type="password" autocomplete="new-password" required></div>
