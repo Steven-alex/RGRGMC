@@ -35,7 +35,7 @@ function animarCarnet(){
     const k = 1 - Math.exp(-dt * 10); inc += (incM - inc) * k; lado += (ladoM - lado) * k;
     const fin = !arrastre && Math.abs(meta - giro) < .05 && Math.abs(vel) < .1 && Math.abs(incM - inc) < .05 && Math.abs(ladoM - lado) < .05;
     if (fin){ giro = meta; vel = 0; }
-    pintar(); if (!fin) mover();
+    pintar(); caja.classList.toggle('c3-quieto', fin); if (!fin) mover();
   }
   function mover(){ if (quieto){ giro = meta; return pintar(); } if (!cuadro){ cuadro = requestAnimationFrame(paso); } }
   const voltear = () => { meta += 180; mover(); };

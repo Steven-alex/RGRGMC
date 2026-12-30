@@ -267,6 +267,7 @@ input.codigo{text-align:center;font-size:24px;letter-spacing:6px;font-variant-nu
 .c3{position:relative;width:100%;max-width:320px;perspective:1100px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;margin:6px 0 22px}
 .c3:active{cursor:grabbing}
 .c3-cuerpo{position:relative;transform-style:preserve-3d;will-change:transform}
+.c3-quieto .c3-cuerpo{will-change:auto}
 .c3-cara{transform-style:preserve-3d;transform:translateZ(3px)}
 .c3-atras{position:absolute;inset:0;transform:rotateY(180deg) translateZ(3px)}
 .c3-canto{position:absolute;inset:0;border-radius:18px;background:#c2410c}
