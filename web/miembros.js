@@ -176,9 +176,10 @@ async function vCarnet(){
     if (S.vista !== 'carnet') return;
     if (!f) return void ($('#vista').innerHTML = sinFicha());
     S.mi = f;
-    $('#vista').innerHTML = `<div class="cn-zona">${htmlCarnet(f)}
+    $('#vista').innerHTML = `<div class="cn-zona">${carnet3D(f)}
       ${f.fotoEn ? '' : `<button class="btn pri" onclick="elegirFoto('${f.id}', vCarnet)">Poner mi foto</button>`}
       <p class="mu">Muestra este código para que te identifiquen. Tu estatus cambia solo a medida que avanzas en la ruta.</p></div>`;
+    animarCarnet();
   } catch(e){ fallaVista(e); }
 }
 function fallaVista(e){ $('#vista').innerHTML = `<div class="card vacio">${esc(e.message)}</div>`; }
