@@ -11,6 +11,7 @@
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="icono-192.png">
 <link rel="manifest" href="manifest.json">
+<link rel="preload" href="lib/manrope-6.0.0.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <script src="lib/supabase-2.121.0.js"></script>
 <script src="lib/chart-4.4.1.js"></script>
@@ -21,7 +22,7 @@
 <!-- ================= LOGIN ================= -->
 <div id="login" class="oculto">
   <div class="login-caja">
-    <img class="login-logo" src="logo.png" alt="Red Global Restauración">
+    <span class="lg-anillo"><img class="login-logo" src="logo.png" alt="Red Global Restauración"></span>
     <h1>Red Global Restauración</h1>
     <p>Ruta de Discipulado</p>
     <div id="lgCargando" class="mu">Conectando…</div>
@@ -88,14 +89,14 @@
   <div id="velo" onclick="menuMovil(false)"></div>
   <nav id="navMovil"></nav>
   <main>
-    <div class="top"><button id="hamb" onclick="menuMovil(true)">☰</button><h2 id="titulo"></h2><div id="topAcc"></div><button id="campana" aria-label="Avisos" onclick="verAvisos()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><i id="campanaN" class="oculto"></i></button></div>
+    <div class="top"><button id="hamb" aria-label="Menú" onclick="menuMovil(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7.5h14M5 12h14M5 16.5h14"/></svg></button><h2 id="titulo"></h2><div id="topAcc"></div><button id="campana" aria-label="Avisos" onclick="verAvisos()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><i id="campanaN" class="oculto"></i></button></div>
     <section id="vista"></section>
   </main>
 </div>
 
 <div id="modal" class="modal oculto" onclick="if(event.target===this)cerrarModal()">
   <div class="modal-caja">
-    <div class="modal-cab"><h3 id="modalTitulo"></h3><button onclick="cerrarModal()">×</button></div>
+    <div class="modal-cab"><h3 id="modalTitulo"></h3><button aria-label="Cerrar" onclick="cerrarModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
     <div id="modalCuerpo"></div>
   </div>
 </div>

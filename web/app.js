@@ -57,7 +57,7 @@ function optsEtapas(sel, vacio){
   return h;
 }
 function badgeEtapa(p){ return p.etapaNombre ? `<span class="badge"><span class="punto" style="background:${esc(p.pilarColor)}"></span>${esc(p.pilarNombre)} · ${esc(p.etapaNombre)}</span>` : '<span class="badge">Sin iniciar</span>'; }
-function badgePerfil(p){ return p.perfilNombre ? `<span class="badge" style="background:${esc(p.perfilColor)}22;color:${esc(p.perfilColor)}">${esc(p.perfilNombre)}</span>` : '<span class="mu">—</span>'; }
+function badgePerfil(p){ return p.perfilNombre ? `<span class="badge tono" style="--c:${esc(p.perfilColor)}">${esc(p.perfilNombre)}</span>` : '<span class="mu">—</span>'; }
 function leerForm(id){ const o={}; document.getElementById(id).querySelectorAll('[name]').forEach(el => { o[el.name] = el.type==='checkbox' ? el.checked : el.value; }); return o; }
 async function conBoton(btn, fn){ const t=btn.textContent; btn.disabled=true; btn.textContent='Guardando…'; try{ await fn(); } catch(e){ err(e); } finally { btn.disabled=false; btn.textContent=t; } }
 function campo(label, html, ancho){ return `<div class="campo" ${ancho?`style="grid-column:1/-1"`:''}><label>${label}</label>${html}</div>`; }
@@ -82,6 +82,7 @@ async function mostrarLogin(){
     $('#lgCargando').classList.add('oculto');
     api('versionBase').then(v => $('#rEquipo').classList.toggle('oculto', v < 8)).catch(() => {});
   } catch(e){
+    $('#lgCargando').classList.add('quieto');
     $('#lgCargando').innerHTML = (/^Sin conexión/.test(e.message) ? '' : 'No se pudo conectar con la base de datos: ') + esc(e.message) + '<button class="btn" style="width:100%;margin-top:14px" onclick="location.reload()">Intentar de nuevo</button>';
   }
 }
@@ -129,25 +130,46 @@ async function salir(silencioso){
 /* =========================================================
    NAVEGACIÓN
    ========================================================= */
+/* Íconos de línea del menú */
+const trazo = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICO = {
+  grafica: trazo('<path d="M4 20h16M7.5 16v-4M12 16V6M16.5 16V9.5"/>'),
+  llega: trazo('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 19.5c.6-3.4 3.2-5.2 6.5-5.2s5.9 1.8 6.5 5.2M18.5 6.5v5M16 9h5"/>'),
+  personas: trazo('<circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19c.5-3.3 3-5 6.2-5s5.7 1.7 6.2 5M15.6 5.4a3.3 3.3 0 0 1 0 6.2M17.7 14.3c2 .7 3.2 2.3 3.5 4.7"/>'),
+  casa: trazo('<path d="M3.8 11.3 12 4.5l8.2 6.8M6 9.7V19.5h12V9.7M10 19.5v-5h4v5"/>'),
+  lista: trazo('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>'),
+  equipo: trazo('<rect x="9" y="3.5" width="6" height="5" rx="1.7"/><rect x="3" y="15.5" width="6" height="5" rx="1.7"/><rect x="15" y="15.5" width="6" height="5" rx="1.7"/><path d="M12 8.5V12M6 15.5V12h12v3.5"/>'),
+  iglesia: trazo('<path d="M12 2.7v4.5M10.2 4.5h3.6M7.5 20v-8.3L12 7.2l4.5 4.5V20M7.5 13.6 3.8 16v4h16.4v-4l-3.7-2.4M10.6 20v-3a1.4 1.4 0 0 1 2.8 0v3"/>'),
+  llave: trazo('<rect x="5" y="10.5" width="14" height="9.7" rx="3"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5M12 14.3v2.2"/>'),
+  ajustar: trazo('<path d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20"/><circle cx="15" cy="7.5" r="2.5"/><circle cx="9" cy="16.5" r="2.5"/>'),
+  escudo: trazo('<path d="M12 3.3 19 6v5.6c0 4.3-2.9 7.4-7 9.1-4.1-1.7-7-4.8-7-9.1V6zM9 12l2.2 2.2 4-4.2"/>'),
+  libro: trazo('<path d="M12 6.9c-1.7-1.5-4.2-2.2-8-2v13c3.8-.2 6.3.5 8 2 1.7-1.5 4.2-2.2 8-2v-13c-3.8-.2-6.3.5-8 2zM12 6.9v13"/>'),
+  calendario: trazo('<rect x="4" y="5.5" width="16" height="14.7" rx="3.5"/><path d="M8 3.3v4M16 3.3v4M4 10.5h16"/>'),
+  ruta: trazo('<circle cx="5.8" cy="18.5" r="2.2"/><circle cx="18.2" cy="5.5" r="2.2"/><path d="M8 18.5h7.2a3.25 3.25 0 0 0 0-6.5H8.8a3.25 3.25 0 0 1 0-6.5H16"/>'),
+  paloma: trazo('<path d="M3.5 12.3c2.9.4 5-.6 6.4-3L13.7 3c.9 2.3 1 4.4.4 6.4l1.7-.9c1.4-.7 3-.3 4.7 1l-2.6.9c-.4 5-3.8 8.3-9 8.3H5l3-2.7c-2.2-.2-3.7-1.4-4.5-3.7z"/>'),
+  carnet: trazo('<rect x="3" y="5" width="18" height="14" rx="3.5"/><circle cx="8.7" cy="10.6" r="2"/><path d="M5.9 15.7c.4-1.5 1.4-2.2 2.8-2.2s2.4.7 2.8 2.2M14.7 10h3.3M14.7 14h3.3"/>'),
+  yo: trazo('<circle cx="12" cy="8.2" r="3.8"/><path d="M4.7 20c.7-3.9 3.6-5.9 7.3-5.9s6.6 2 7.3 5.9"/>'),
+  menu: trazo('<path d="M5 7.5h14M5 12h14M5 16.5h14"/>')
+};
 const TODOS = ['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'];
 const MENU = [
-  { id:'dashboard', ico:'📊', txt:'Estadísticas', gr:'Discipulado', roles:['ADMIN','DIRECCION','OBRERO_RED','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
-  { id:'nuevos', ico:'🙋', txt:'Por atender', gr:'Discipulado', roles:['RECIBE'] },
-  { id:'personas', ico:'👥', txt:'Discípulos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','OBRERO_LOCAL','COLABORADOR','CONSOLIDADOR'] },
-  { id:'grupos', ico:'🏠', txt:'Grupos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR','LIDER_GRUPO','COLAB_GRUPO'] },
-  { id:'asistencia', ico:'✅', txt:'Asistencia', gr:'Discipulado', roles:['ADMIN','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
-  { id:'equipo', ico:'🧩', txt:'Equipo', gr:'Organización', roles:['ADMIN','PASTOR'] },
-  { id:'red', ico:'⛪', txt:'Iglesias', gr:'Organización', roles:['DIRECCION','OBRERO_RED'] },
-  { id:'iglesias', ico:'⛪', txt:'Iglesias y zonas', gr:'Organización', roles:['ADMIN'] },
-  { id:'usuarios', ico:'🔐', txt:'Cuentas y accesos', gr:'Organización', roles:['ADMIN','PASTOR','DIRECCION'] },
-  { id:'config', ico:'🧭', txt:'Acomodar la ruta', gr:'Organización', roles:['GESTIONA'] },
-  { id:'seguridad', ico:'🛡️', txt:'Seguridad', gr:'Organización', roles:['ADMIN'] },
-  { id:'devocional', ico:'📖', txt:'Devocional', gr:'Comunidad', roles:TODOS },
-  { id:'eventos', ico:'📅', txt:'Eventos', gr:'Comunidad', roles:TODOS },
-  { id:'ruta', ico:'🛤️', txt:'La ruta', gr:'Comunidad', roles:TODOS },
-  { id:'conocenos', ico:'🕊️', txt:'Conócenos', gr:'Comunidad', roles:TODOS },
-  { id:'carnet', ico:'🪪', txt:'Mi carnet', gr:'Yo', roles:TODOS },
-  { id:'cuenta', ico:'👤', txt:'Mi perfil', gr:'Yo', roles:TODOS }
+  { id:'dashboard', ico:ICO.grafica, txt:'Estadísticas', gr:'Discipulado', roles:['ADMIN','DIRECCION','OBRERO_RED','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
+  { id:'nuevos', ico:ICO.llega, txt:'Por atender', gr:'Discipulado', roles:['RECIBE'] },
+  { id:'personas', ico:ICO.personas, txt:'Discípulos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','OBRERO_LOCAL','COLABORADOR','CONSOLIDADOR'] },
+  { id:'grupos', ico:ICO.casa, txt:'Grupos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR','LIDER_GRUPO','COLAB_GRUPO'] },
+  { id:'asistencia', ico:ICO.lista, txt:'Asistencia', gr:'Discipulado', roles:['ADMIN','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
+  { id:'equipo', ico:ICO.equipo, txt:'Equipo', gr:'Organización', roles:['ADMIN','PASTOR'] },
+  { id:'red', ico:ICO.iglesia, txt:'Iglesias', gr:'Organización', roles:['DIRECCION','OBRERO_RED'] },
+  { id:'iglesias', ico:ICO.iglesia, txt:'Iglesias y zonas', gr:'Organización', roles:['ADMIN'] },
+  { id:'usuarios', ico:ICO.llave, txt:'Cuentas y accesos', gr:'Organización', roles:['ADMIN','PASTOR','DIRECCION'] },
+  { id:'config', ico:ICO.ajustar, txt:'Acomodar la ruta', gr:'Organización', roles:['GESTIONA'] },
+  { id:'seguridad', ico:ICO.escudo, txt:'Seguridad', gr:'Organización', roles:['ADMIN'] },
+  { id:'devocional', ico:ICO.libro, txt:'Devocional', gr:'Comunidad', roles:TODOS },
+  { id:'eventos', ico:ICO.calendario, txt:'Eventos', gr:'Comunidad', roles:TODOS },
+  { id:'ruta', ico:ICO.ruta, txt:'La ruta', gr:'Comunidad', roles:TODOS },
+  { id:'conocenos', ico:ICO.paloma, txt:'Conócenos', gr:'Comunidad', roles:TODOS },
+  { id:'carnet', ico:ICO.carnet, txt:'Mi carnet', gr:'Yo', roles:TODOS },
+  { id:'cuenta', ico:ICO.yo, txt:'Mi perfil', gr:'Yo', roles:TODOS }
 ];
 function armarMenu(){
   let g = '';
@@ -156,22 +178,22 @@ function armarMenu(){
 }
 function armarNavMovil(){
   const corto = { dashboard:'Inicio', carnet:'Mi carnet' };
-  const items = soloMiembro() ? [['devocional','📖','Devocional'],['eventos','📅','Eventos'],['carnet','🪪','Mi carnet'],['cuenta','👤','Mi perfil']] : ['dashboard','personas','nuevos','grupos','red','eventos','carnet','cuenta'].map(v => MENU.find(m => m.id === v)).filter(m => puede(...m.roles)).slice(0, 4).map(m => [m.id, m.ico, corto[m.id] || m.txt]);
+  const items = soloMiembro() ? [['devocional',ICO.libro,'Devocional'],['eventos',ICO.calendario,'Eventos'],['carnet',ICO.carnet,'Mi carnet'],['cuenta',ICO.yo,'Mi perfil']] : ['dashboard','personas','nuevos','grupos','red','eventos','carnet','cuenta'].map(v => MENU.find(m => m.id === v)).filter(m => puede(...m.roles)).slice(0, 4).map(m => [m.id, m.ico, corto[m.id] || m.txt]);
   $('#navMovil').innerHTML = items.map(i => `<a data-v="${i[0]}" onclick="ir('${i[0]}')"><span>${i[1]}</span>${i[2]}</a>`).join('') +
-    `<a onclick="menuMovil(true)"><span>☰</span>Más</a>`;
+    `<a onclick="menuMovil(true)"><span>${ICO.menu}</span>Más</a>`;
 }
 function menuMovil(abrir){ $('#menu').classList.toggle('abierto', abrir); $('#velo').classList.toggle('ver', abrir); }
 function ir(v, arg){
   if (S.u.debeCambiar && v !== 'cuenta'){ toast('Primero cambia tu clave'); v = 'cuenta'; }
   S.vista = v; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
-  $('#topAcc').innerHTML = '';
+  $('#topAcc').innerHTML = ''; $('#vista').classList.add('entra');
   const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet, devocional:vDevocional, conocenos:vConocenos, grupos:vGrupos, equipo:vEquipo, red:vRed, ruta:vRuta }[v];
   r(arg);
   window.scrollTo(0,0);
 }
 function titulo(t){ $('#titulo').textContent = t; }
-function cargando(){ $('#vista').innerHTML = '<div class="vacio">Cargando…</div>'; }
+function cargando(){ $('#vista').innerHTML = '<div class="vacio carga" role="status">Cargando…</div>'; }
 
 /* =========================================================
    ESTADÍSTICAS
@@ -199,7 +221,7 @@ let F_DASH = {};
 async function vDashboard(){
   titulo('Estadísticas');
   const filt = filtrosRed('ds', F_DASH, 'cambiarDash()', puede('ADMIN','DIRECCION','OBRERO_RED'));
-  $('#vista').innerHTML = (esRol('ADMIN') && S.u.base < 8 ? `<div class="aviso card-cab"><span>Falta un paso para activar los perfiles nuevos: actualizar la base de datos.</span><button class="btn sm" onclick="ir('equipo')">Ver cómo</button></div>` : '') + (filt ? `<div class="filtros plegable">${filt}</div>` : '') + '<div id="dashCont"><div class="vacio">Cargando…</div></div>';
+  $('#vista').innerHTML = (esRol('ADMIN') && S.u.base < 8 ? `<div class="aviso card-cab"><span>Falta un paso para activar los perfiles nuevos: actualizar la base de datos.</span><button class="btn sm" onclick="ir('equipo')">Ver cómo</button></div>` : '') + (filt ? `<div class="filtros plegable">${filt}</div>` : '') + '<div id="dashCont"><div class="vacio carga" role="status">Cargando…</div></div>';
   try { pintarDash(await api('estadisticas', F_DASH)); } catch(e){ err(e); $('#dashCont').innerHTML='<div class="vacio">No se pudieron cargar las estadísticas</div>'; }
 }
 function cambiarDash(){ F_DASH = leerFiltrosRed('ds'); vDashboard(); }
@@ -238,8 +260,11 @@ function pintarDash(d){
   $('#dashCont').innerHTML = h;
 
   if (!window.Chart){ toast('No se pudo cargar la librería de gráficos', 'err'); return; }
-  Chart.defaults.font.family = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
-  Chart.defaults.color = '#64748b';
+  const cd = Chart.defaults;
+  cd.font.family = 'Manrope,system-ui,sans-serif'; cd.font.size = 13; cd.color = '#475569'; cd.borderColor = 'rgba(15,23,42,.07)';
+  cd.elements.bar.borderRadius = 7; cd.datasets.bar.maxBarThickness = 30; cd.elements.line.borderWidth = 3; cd.elements.arc.borderWidth = 3; cd.elements.arc.borderRadius = 7; cd.datasets.doughnut.cutout = '66%';
+  Object.assign(cd.plugins.legend.labels, { usePointStyle:true, pointStyle:'circle', boxWidth:9, boxHeight:9, padding:14 });
+  Object.assign(cd.plugins.tooltip, { backgroundColor:'rgba(10,10,10,.92)', cornerRadius:14, padding:12, boxPadding:5, usePointStyle:true });
   const base = { responsive:true, maintainAspectRatio:false };
 
   grafico('gCrec', { data:{ labels:d.crecimiento.map(x=>fMes(x.mes)), datasets:[
@@ -288,7 +313,7 @@ async function vPersonas(){
       ${campo('Estatus', `<select id="fpPerfil" onchange="aplicarFiltros()">${opts(S.cfg.perfiles.filter(act), f.perfilId, 'Todos')}</select>`)}
       ${campo('Estado', `<select id="fpEstado" onchange="aplicarFiltros()"><option value="">Todos</option>${['Activo','Inactivo'].map(x=>`<option ${f.estado===x?'selected':''}>${x}</option>`).join('')}</select>`)}
     </div>
-    <div class="card" style="padding:0"><div id="listaP"><div class="vacio">Cargando…</div></div></div>`;
+    <div class="card" style="padding:0"><div id="listaP"><div class="vacio carga" role="status">Cargando…</div></div></div>`;
   cargarPersonas();
 }
 function aplicarFiltros(){
@@ -516,7 +541,7 @@ async function cargarAsis(){
   const ig = $('#asIg');
   ASIS.iglesiaId = ig ? ig.value : (S.u.iglesiaId||''); ASIS.fecha = $('#asFecha').value; ASIS.tipo = $('#asTipo').value; ASIS.etapaId = $('#asEtapa').value;
   if (ig && !ASIS.iglesiaId) return toast('Selecciona la iglesia','err');
-  $('#asLista').innerHTML = '<div class="vacio">Cargando…</div>';
+  $('#asLista').innerHTML = '<div class="vacio carga" role="status">Cargando…</div>';
   try {
     const d = await api('asistenciaDelDia', { iglesiaId:ASIS.iglesiaId, fecha:ASIS.fecha, tipo:ASIS.tipo, etapaId:ASIS.etapaId });
     ASIS.datos = d;
@@ -662,7 +687,7 @@ function vConfig(){
     </div>
     <div class="card"><div class="card-cab"><h3>Estatus del carnet</h3><div class="ev-acc" style="margin:0"><button class="btn sm" onclick="recalcular(this)">Recalcular</button><button class="btn pri sm" onclick="formPerfil()">+ Estatus</button></div></div>
       <p class="mu" style="margin-top:0">Es lo que dice el carnet. Cada persona recibe solo el estatus de <b>mayor orden</b> que haya alcanzado.</p>
-      ${perfiles.length ? `<div class="tabla"><table><thead><tr><th>Orden</th><th>Estatus</th><th>Se obtiene</th><th>Estado</th><th></th></tr></thead><tbody>${perfiles.map(pf=>`<tr style="${act(pf)?'':'opacity:.55'}"><td>${pf.orden}</td><td><span class="badge" style="background:${esc(pf.color)}22;color:${esc(pf.color)}">${esc(pf.nombre)}</span><div class="mu" style="font-size:12px">${esc(pf.descripcion)}</div></td><td>${esc(reglaTxt(pf))}</td><td>${act(pf)?'Activo':'Inactivo'}</td><td style="text-align:right"><button class="btn sm" onclick="formPerfil('${pf.id}')">Editar</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="vacio">Aún no hay estatus. Ejemplo: “Visitante” al crear su cuenta y “Miembro” al elegir su iglesia.</div>'}
+      ${perfiles.length ? `<div class="tabla"><table><thead><tr><th>Orden</th><th>Estatus</th><th>Se obtiene</th><th>Estado</th><th></th></tr></thead><tbody>${perfiles.map(pf=>`<tr style="${act(pf)?'':'opacity:.55'}"><td>${pf.orden}</td><td><span class="badge" style="--c:${esc(pf.color)}">${esc(pf.nombre)}</span><div class="mu" style="font-size:12px">${esc(pf.descripcion)}</div></td><td>${esc(reglaTxt(pf))}</td><td>${act(pf)?'Activo':'Inactivo'}</td><td style="text-align:right"><button class="btn sm" onclick="formPerfil('${pf.id}')">Editar</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="vacio">Aún no hay estatus. Ejemplo: “Visitante” al crear su cuenta y “Miembro” al elegir su iglesia.</div>'}
     </div>
     <div class="card"><div class="card-cab"><h3>Hitos espirituales</h3><button class="btn pri sm" onclick="formHito()">+ Hito</button></div>
       ${S.cfg.hitos.slice().sort(porOrden).map(h=>`<div class="lista-item" style="${act(h)?'':'opacity:.55'}"><b>${h.orden}. ${esc(h.nombre)}</b><button class="btn sm" onclick="formHito('${h.id}')">Editar</button></div>`).join('')}
@@ -755,7 +780,7 @@ async function vSeguridad(){
       <div class="filtros">
         ${campo('Qué', `<select id="bTabla" onchange="cargarBitacora()"><option value="">Todo</option>${Object.keys(TABLA_TXT).map(t=>`<option value="${t}" ${F_BIT.tabla===t?'selected':''}>${TABLA_TXT[t]}</option>`).join('')}</select>`)}
         ${campo('Acción', `<select id="bOper" onchange="cargarBitacora()"><option value="">Todas</option>${['Creó','Modificó','Eliminó'].map(o=>`<option ${F_BIT.operacion===o?'selected':''}>${o}</option>`).join('')}</select>`)}
-      </div><div id="bLista"><div class="vacio">Cargando…</div></div></div>`;
+      </div><div id="bLista"><div class="vacio carga" role="status">Cargando…</div></div></div>`;
   cargarBitacora();
 }
 async function cargarBitacora(){
