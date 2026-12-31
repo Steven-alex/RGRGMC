@@ -264,11 +264,13 @@ input.codigo{text-align:center;font-size:24px;letter-spacing:6px;font-variant-nu
 .cargos{border:1px solid var(--bd);border-radius:10px;padding:6px 14px 14px;margin:0 0 14px}.cargos legend{font-weight:600;padding:0 6px}.cargos p{margin:0 0 8px}.cargos b{display:block;margin:10px 0 4px;font-size:13px}.cargos .check{padding:5px 0}
 
 /* ===== Carnet en 3D ===== */
-.c3{position:relative;width:100%;max-width:320px;perspective:1100px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;margin:6px 0 22px}
-.c3:active{cursor:grabbing}
+.c3{position:relative;width:100%;max-width:320px;perspective:1100px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;margin:24px 0 26px}
+.c3:active{cursor:grabbing}.c3:focus-visible{outline:3px solid #fdba74;outline-offset:6px;border-radius:18px}
+#c3Voltear{width:100%;max-width:320px;min-height:44px;justify-content:center}
 .c3-cuerpo{position:relative;transform-style:preserve-3d;will-change:transform}
 .c3-quieto .c3-cuerpo{will-change:auto}
 .c3-cara{transform-style:preserve-3d;transform:translateZ(3px)}
+.c3-cara,.c3 .carnet,.c3 .carnet>*,.c3-luz{-webkit-backface-visibility:hidden;backface-visibility:hidden}
 .c3-atras{position:absolute;inset:0;transform:rotateY(180deg) translateZ(3px)}
 .c3-canto{position:absolute;inset:0;border-radius:18px;background:#c2410c}
 .c3 .carnet{max-width:none;height:100%;overflow:visible;box-shadow:none;transform-style:preserve-3d;background:linear-gradient(155deg,#262626,#0a0a0a 45%,#0a0a0a 70%,#431407)}
@@ -278,7 +280,7 @@ input.codigo{text-align:center;font-size:24px;letter-spacing:6px;font-variant-nu
 .c3 .carnet h3{transform:translateZ(32px)}.c3 .cn-cargo,.c3 .cn-iglesia{transform:translateZ(24px)}.c3 .cn-estatus{transform:translateZ(38px)}
 .c3-luz{position:absolute;inset:0;border-radius:18px;pointer-events:none;opacity:var(--lf,.25);transform:translateZ(1px);background:radial-gradient(circle at var(--lx,50%) var(--ly,50%),rgba(255,255,255,.38),rgba(251,146,60,.2) 28%,transparent 58%)}
 .c3-frente .c3-luz{bottom:var(--pie,110px);border-radius:18px 18px 0 0}
-.c3-piso{position:absolute;left:8%;right:8%;bottom:-24px;height:22px;border-radius:50%;background:rgba(15,23,42,.38);filter:blur(10px);transform:scaleX(var(--an,1))}
+.c3-piso{position:absolute;left:8%;right:8%;bottom:-24px;height:22px;border-radius:50%;background:rgba(15,23,42,.38);filter:blur(10px)}
 .c3 .cn-rev{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:22px}
 .cn-sello{width:112px;height:112px;border-radius:50%;transform:translateZ(44px)}
 .cn-rev ol{list-style:none;margin:0;padding:0;width:100%;max-width:210px;text-align:left;transform:translateZ(26px)}
