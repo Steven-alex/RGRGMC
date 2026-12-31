@@ -1,4 +1,4 @@
-/* Red Global Restauración — devocional diario y Conócenos */
+/* Red Global Restauración — devocional diario, La ruta y Conócenos */
 
 /* =========================================================
    DEVOCIONAL
@@ -11,11 +11,11 @@ function htmlDevocional(d){
     <div class="devo-texto">${esc(d.contenido)}</div>
     ${d.oracion ? `<h3>Oración</h3><div class="devo-texto">${esc(d.oracion)}</div>` : ''}
     ${d.autor ? `<p class="mu">Por ${esc(d.autor)}</p>` : ''}
-    <div class="ev-acc"><button class="btn" onclick="compartirDevocional('${d.id}')">Compartir</button>${puede('ADMIN','DEVOCIONAL') ? `<button class="btn" onclick="formDevocional('${d.id}')">Editar</button>` : ''}</div></article>`;
+    <div class="ev-acc"><button class="btn" onclick="compartirDevocional('${d.id}')">Compartir</button>${puede('GESTIONA','DEVOCIONAL') ? `<button class="btn" onclick="formDevocional('${d.id}')">Editar</button>` : ''}</div></article>`;
 }
 async function vDevocional(id){
   titulo('Devocional');
-  if (puede('ADMIN','DEVOCIONAL')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formDevocional()">+ Devocional</button>`;
+  if (puede('GESTIONA','DEVOCIONAL')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formDevocional()">+ Devocional</button>`;
   cargando();
   try {
     DEVOS = await api('devocionales');
@@ -26,7 +26,7 @@ async function vDevocional(id){
     const antes = ya.filter(d => d !== act);
     $('#vista').innerHTML = `<div class="angosto">
       ${act ? (act === ya[0] && act.fecha < hoy ? '<p class="mu">Todavía no hay devocional de hoy. Este es el último:</p>' : '') + htmlDevocional(act)
-            : `<div class="card vacio">${puede('ADMIN','DEVOCIONAL') ? 'Escribe el primero con “+ Devocional”. Puedes dejar varios días programados.' : 'Pronto encontrarás aquí el devocional de cada día.'}</div>`}
+            : `<div class="card vacio">${puede('GESTIONA','DEVOCIONAL') ? 'Escribe el primero con “+ Devocional”. Puedes dejar varios días programados.' : 'Pronto encontrarás aquí el devocional de cada día.'}</div>`}
       ${otros.length ? `<div class="card"><h3>Programados</h3><p class="mu" style="margin-top:-6px">Solo los ven quienes escriben los devocionales.</p>${otros.map(fila).join('')}</div>` : ''}
       ${antes.length ? `<div class="card"><h3>Anteriores</h3>${antes.map(fila).join('')}</div>` : ''}</div>`;
     if (id) scrollTo(0, 0);
@@ -63,6 +63,26 @@ async function guardarDevocional(btn, id){
 async function borrarDevocional(id){ if (!confirm('¿Eliminar este devocional? No se puede deshacer.')) return; try { await api('eliminarDevocional', { id }); cerrarModal(); toast('Devocional eliminado'); vDevocional(); } catch(e){ err(e); } }
 
 /* =========================================================
+   LA RUTA (para todos: informativa, con el avance de cada quien)
+   ========================================================= */
+async function vRuta(){
+  titulo('La ruta');
+  if (puede('GESTIONA')) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('config')">Acomodar la ruta</button>`;
+  cargando();
+  const f = await api('miFicha').catch(() => null);
+  if (S.vista !== 'ruta') return;
+  const camina = f && f.enRuta !== false && f.iglesiaId, hechos = {};
+  if (camina) (f.pasos || []).forEach(p => hechos[p.etapaId] = p);
+  const cab = !f || f.enRuta === false || (S.u.pideEquipo && !f.iglesiaId) ? '' : !f.iglesiaId
+    ? `<section class="card eq-sig"><div><b>Así crece una persona en la red</b><p>Tu camino empieza cuando eliges tu iglesia.</p></div><button class="btn pri" onclick="ir('cuenta')">Quiero ser parte</button></section>`
+    : `<section class="card eq-sig"><div><span>Tu avance</span><b>${f.etapa ? 'Vas por ' + esc(f.etapa) : 'Ya eres miembro'}</b><p>${f.esperaGrupo ? 'Pronto te asignarán tu líder de grupo.' : f.lider ? 'Te acompaña ' + esc(f.lider) + '.' : (f.grupos || []).length && f.grupos[0].lider ? 'Tu líder de grupo es ' + esc(f.grupos[0].lider) + '.' : f.etapa ? '' : 'Pronto te asignarán quien te acompañe en tus primeros pasos.'}</p></div></section>`;
+  $('#vista').innerHTML = `<div class="angosto">${cab}${pilaresAct().map(p => { const es = etapasDe(p.id);
+    return `<section class="card rt"><h3><span class="punto" style="background:${esc(p.color)}"></span>${esc(p.nombre)}</h3>${p.descripcion ? `<p class="mu">${esc(p.descripcion)}</p>` : ''}
+      ${es.length ? `<ol>${es.map(e => { const h = hechos[e.id], ya = h && h.estado === 'Completado', va = camina && !ya && f.etapa === e.nombre;
+        return `<li class="${ya ? 'ya' : va ? 'va' : ''}"><b>${esc(e.nombre)}</b>${e.descripcion ? `<span>${esc(e.descripcion)}</span>` : ''}${ya ? `<small>Completado${h.fecha ? ' el ' + fFecha(h.fecha) : ''}${h.hora ? ', ' + fHora(h.hora) : ''}</small>` : va ? '<small>Aquí vas</small>' : ''}</li>`; }).join('')}</ol>` : '<p class="mu" style="margin:0">Próximamente.</p>'}</section>`; }).join('')}</div>`;
+}
+
+/* =========================================================
    CONÓCENOS (también se ve sin iniciar sesión)
    ========================================================= */
 const INFO_TXT = { quienes:'Quiénes somos', mision:'Nuestra misión', vision:'Nuestra visión' };
@@ -76,11 +96,13 @@ function htmlConocenos(edita){
       ${p.descripcion ? `<div class="devo-texto">${esc(p.descripcion)}</div>` : edita ? '<p class="mu" style="margin:0">Falta la descripción y el contacto.</p>' : ''}
       ${p.direccion ? `<p class="mu">${esc(p.direccion)}</p>` : ''}
       <div class="ev-acc">${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${/^https?:\/\//i.test(p.enlace) ? `<a class="btn sm" href="${esc(p.enlace)}" target="_blank" rel="noopener">Ver más</a>` : ''}${edita ? `<button class="btn sm" onclick="formPrograma('${p.id}')">Editar</button>` : ''}</div></article>`; }).join('');
-  return bloques + (programas.length || edita ? `<div class="card-cab" style="margin:22px 0 12px"><h2 class="prog-tit">Lo que ofrecemos</h2>${edita ? '<button class="btn pri sm" onclick="formPrograma()">+ Programa</button>' : ''}</div>${progs}` : '');
+  const lideres = INFO.lideres && INFO.lideres.length ? `<h2 class="prog-tit" style="margin:22px 0 12px">Quiénes nos dirigen</h2>` + INFO.lideres.map(x => `<article class="card lid"><div class="lid-foto" data-foto="${x.fotoEn ? esc(x.id) : ''}" data-ver="${esc(x.fotoEn || '')}">${esc(iniciales(x.nombre))}</div>
+    <div class="lid-txt"><h3>${esc(x.nombre)}</h3><p class="lid-cargo">${esc(x.cargo)}</p><div class="devo-texto">${esc(x.historial)}</div>${esRol('ADMIN') ? `<div class="ev-acc"><button class="btn sm" onclick="formHistorial('${x.id}')">Editar</button></div>` : ''}</div></article>`).join('') : '';
+  return bloques + lideres + (programas.length || edita ? `<div class="card-cab" style="margin:22px 0 12px"><h2 class="prog-tit">Lo que ofrecemos</h2>${edita ? '<button class="btn pri sm" onclick="formPrograma()">+ Programa</button>' : ''}</div>${progs}` : '');
 }
 async function vConocenos(){
   titulo('Conócenos'); cargando();
-  try { INFO = await api('infoRed'); if (S.vista === 'conocenos') $('#vista').innerHTML = `<div class="angosto">${htmlConocenos(esRol('ADMIN'))}</div>`; } catch(e){ fallaVista(e); }
+  try { const [i, lideres] = await Promise.all([api('infoRed'), api('lideresRed').catch(() => [])]); INFO = Object.assign(i, { lideres }); if (S.vista === 'conocenos') $('#vista').innerHTML = `<div class="angosto">${htmlConocenos(puede('GESTIONA')) || '<div class="card vacio">Pronto habrá información aquí.</div>'}</div>`; } catch(e){ fallaVista(e); }
 }
 async function verConocenos(btn){
   btn.disabled = true;
@@ -104,3 +126,13 @@ function formPrograma(id){
     <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarPrograma(this,'${id || ''}')">Guardar</button></div></form>`);
 }
 async function guardarPrograma(btn, id){ const d = leerForm('fPg'); d.id = id; await conBoton(btn, async () => { await api('guardarPrograma', d); cerrarModal(); toast('Guardado', 'ok'); vConocenos(); }); }
+
+/* ---------- historial del obispo y los coordinadores ---------- */
+function formHistorial(id){
+  const x = INFO.lideres.find(l => l.id === id);
+  abrirModal('Historial de ' + x.nombre, `<form id="fHs" onsubmit="return false">${campo('Historial', `<textarea name="texto" rows="9" maxlength="4000">${esc(x.historial)}</textarea>`)}
+    <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarHistorial(this,'${id}')">Guardar</button></div></form>`);
+}
+async function guardarHistorial(btn, id){
+  await conBoton(btn, async () => { await api('guardarHistorial', { personaId:id, texto:leerForm(id ? 'fHs' : 'fMh').texto }); if (id) cerrarModal(); toast('Historial guardado', 'ok'); if (id) vConocenos(); });
+}

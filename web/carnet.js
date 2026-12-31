@@ -2,7 +2,8 @@
 
 // Reverso: los pilares de la ruta, con el de la persona encendido
 function reversoCarnet(f){
-  const ps = pilaresAct(), va = ps.findIndex(p => p.nombre === f.pilar);
+  // Administrador, obispo y coordinadores ya completaron la ruta
+  const ps = pilaresAct(), toda = puede('ADMIN','DIRECCION'), va = toda ? ps.length : ps.findIndex(p => p.nombre === f.pilar);
   return `<article class="carnet cn-rev"><img class="cn-sello" src="logo.png" alt="">
     <h3>Ruta de Discipulado</h3>
     <ol>${ps.map((p, i) => `<li class="${i < va ? 'ya' : i === va ? 'va' : ''}">${esc(p.nombre)}${i === va && f.etapa ? `<small>${esc(f.etapa)}</small>` : ''}</li>`).join('')}</ol>

@@ -42,6 +42,11 @@
       <div class="campo"><label for="rUsu">Crea un usuario</label><input id="rUsu" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="ej: maria.perez" required></div>
       <div class="campo"><label for="rCla">Crea una clave (mínimo 8, con letras y números)</label><input id="rCla" name="clave" type="password" autocomplete="new-password" required></div>
       <div class="campo"><label for="rCla2">Repite la clave</label><input id="rCla2" name="repite" type="password" autocomplete="new-password" required></div>
+      <fieldset id="rEquipo" class="lg-equipo oculto">
+        <legend>¿Eres parte del equipo principal de la red?</legend>
+        <div class="lg-si"><label class="check"><input type="radio" name="esEquipo" value="" checked onchange="verFuncion()"> No</label><label class="check"><input type="radio" name="esEquipo" value="si" onchange="verFuncion()"> Sí</label></div>
+        <div id="rFuncion" class="campo oculto"><label for="rFun">¿Cuál es tu función?</label><select id="rFun" name="funcion"><option value="">Elige…</option><option value="OBISPO">Obispo</option><option value="COORDINADOR">Coordinador, acompaño al obispo</option><option value="OBRERO_RED">Pilar de red</option></select><span class="mu">Avisaremos al administrador para que te confirme y te dé tu perfil.</span></div>
+      </fieldset>
       <label class="check lg-acepta"><input type="checkbox" name="acepta" required><span>Acepto que la red use mis datos y mi foto para mi carnet y mi atención pastoral. Si soy menor de edad, tengo permiso de mi representante.</span></label>
       <button class="btn pri" style="width:100%;padding:11px" id="rBtn">Crear mi cuenta</button>
       <p class="lg-otro">¿Ya tienes cuenta? <button type="button" class="enlace" onclick="verRegistro(false)">Inicia sesión</button></p>
@@ -102,6 +107,7 @@
 <script src="contenido.js"></script>
 <script src="equipo.js"></script>
 <script src="carnet.js"></script>
+<script src="estructura.js"></script>
 <script src="miembros.js"></script>
 </body>
 </html>

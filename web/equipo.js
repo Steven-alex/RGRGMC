@@ -1,4 +1,4 @@
-/* Red Global Restauración — grupos, seguimiento, cargos y pasos de pilar */
+/* Red Global Restauración — grupos, seguimiento y pasos de pilar */
 
 /* =========================================================
    GRUPOS DE INTERÉS, ALCANCE Y CONEXIÓN
@@ -21,7 +21,7 @@ async function vGrupos(id){
       const l = GRUPOS.filter(g => g.tipo === t); if (!l.length) return '';
       return `<h2 class="gr-tit">${GRUPO_TXT[t].replace('Grupo','Grupos')}</h2>${t === 'INTERES' ? '<p class="mu gr-nota">Para compartir con no creyentes. No forman parte de la ruta.</p>' : ''}` +
         l.map(g => `<button class="card gr-fila" onclick="ir('grupos','${g.id}')"><b>${esc(g.nombre)}${g.activo ? '' : ' <span class="badge">Cerrado</span>'}</b>
-          <span>${[multi && g.iglesiaNombre, g.liderNombre ? 'Líder: ' + g.liderNombre : 'Sin líder', cuando(g)].filter(Boolean).map(esc).join(' · ')}</span><span>${g.miembros} ${g.miembros === 1 ? 'persona' : 'personas'}</span></button>`).join(''); }).join('')
+          <span>${[multi && g.iglesiaNombre, g.liderNombre ? 'Líder: ' + g.liderNombre : 'Sin líder', g.colaboradorNombre && 'Colaborador: ' + g.colaboradorNombre, cuando(g)].filter(Boolean).map(esc).join(' · ')}</span><span>${g.miembros} ${g.miembros === 1 ? 'persona' : 'personas'}</span></button>`).join(''); }).join('')
       : `<div class="card vacio">${puedeCrearGrupos() ? 'Todavía no hay grupos. Crea el primero con “+ Grupo”.' : 'Todavía no tienes un grupo a tu cargo.'}</div>`}</div>`;
   } catch(e){ fallaVista(e); }
 }
@@ -33,19 +33,44 @@ async function vGrupo(id){
     const g = GRUPOS.find(x => x.id === id), d = await api('grupoDetalle', { id });
     if (!g || !d) throw new Error('No tienes acceso a este grupo');
     if (S.vista !== 'grupos') return;
-    G = Object.assign({}, g, d); const mando = G.administra || G.lidera, abierto = mando && g.activo;
+    G = Object.assign({}, g, d); const mando = G.administra || G.lidera, abierto = mando && g.activo, pasa = g.activo && (G.pasa === undefined ? mando : G.pasa);
     $('#vista').innerHTML = `<div class="angosto">
-      <div class="card"><div class="card-cab" style="margin:0"><div><h2 style="margin:0;font-size:20px">${esc(g.nombre)}</h2><div class="mu">${[GRUPO_TXT[g.tipo], g.iglesiaNombre, g.liderNombre ? 'Líder: ' + g.liderNombre : 'Sin líder'].filter(Boolean).map(esc).join(' · ')}</div><div class="mu">${esc(cuando(g))}</div></div>
+      <div class="card"><div class="card-cab" style="margin:0"><div><h2 style="margin:0;font-size:20px">${esc(g.nombre)}</h2><div class="mu">${[GRUPO_TXT[g.tipo], g.iglesiaNombre, g.liderNombre ? 'Líder: ' + g.liderNombre : 'Sin líder', g.colaboradorNombre && 'Colaborador: ' + g.colaboradorNombre].filter(Boolean).map(esc).join(' · ')}</div><div class="mu">${esc(cuando(g))}</div></div>
         ${G.administra ? `<button class="btn sm" onclick="formGrupo('${id}')">Editar</button>` : ''}</div></div>
       <div class="card"><div class="card-cab"><h3>Personas (${G.miembros.length})</h3><div class="ev-acc" style="margin:0">
         ${abierto && g.tipo === 'INTERES' ? '<button class="btn sm" onclick="formInvitado()">+ Invitado</button>' : ''}${G.administra && g.activo ? '<button class="btn sm" onclick="formAgregar()">+ Agregar persona</button>' : ''}
-        ${abierto && G.miembros.length ? '<button class="btn pri sm" onclick="formReunion()">Pasar asistencia</button>' : ''}</div></div>
+        ${pasa && G.miembros.length ? '<button class="btn pri sm" onclick="formReunion()">Pasar asistencia</button>' : ''}</div></div>
         ${G.miembros.length ? G.miembros.map(p => { const wa = enlaceWhatsApp(p.telefono, `Hola ${p.nombre.split(' ')[0]}, te escribo de ${g.nombre}.`);
           return `<div class="lista-item gr-per"><div><b>${esc(p.nombre)}</b><div class="mu" style="font-size:12px">Desde el ${fFecha(p.desde)}${p.enRuta ? '' : ' · Invitado'}</div></div><div class="ev-acc" style="margin:0">
-            ${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${abierto && !p.enRuta ? `<button class="btn sm ok" onclick="aceptoInvitado('${p.id}')">Aceptó</button>` : ''}${abierto ? `<button class="btn sm" onclick="sacarDeGrupo('${p.id}')">Quitar</button>` : ''}</div></div>`; }).join('')
+            ${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${abierto && !p.enRuta ? `<button class="btn sm ok" onclick="aceptoInvitado('${p.id}')">Aceptó</button>` : ''}${abierto ? `<button class="btn sm" onclick="sacarDeGrupo('${p.id}')">Quitar</button>` : ''}</div>${htmlPasos(p)}</div>`; }).join('')
         : `<div class="vacio">${g.tipo === 'INTERES' ? 'Agrega a los invitados para pasarles asistencia.' : 'Agrega a las personas que asistirán a este grupo.'}</div>`}</div>
       <div class="card"><h3>Reuniones</h3>${G.reuniones.length ? G.reuniones.map(r => `<div class="lista-item"><div><b>${esc(fechaLarga(r.fecha))}</b>${r.tema ? `<div>${esc(r.tema)}</div>` : ''}${r.novedades ? `<div class="mu" style="white-space:pre-line">${esc(r.novedades)}</div>` : ''}</div><b>${r.presentes} de ${r.total}</b></div>`).join('') : '<div class="vacio">Aún no se ha pasado asistencia</div>'}</div></div>`;
   } catch(e){ fallaVista(e); }
+}
+// Bautizo y Encuentro: un toque guarda la fecha y la hora, y se pueden corregir
+function htmlPasos(p){
+  if (!(p.pasos || []).length || !G.activo) return '';
+  return `<div class="gr-pasos">${p.pasos.map(e => e.hecho ? `<span class="paso-ok"><b>✓ ${esc(e.nombre)}</b> ${fFecha(e.fecha)}${e.hora ? ', ' + fHora(e.hora) : ''}${p.marca ? ` <button class="enlace" onclick="formPaso('${p.id}','${e.etapaId}')">Cambiar</button>` : ''}</span>`
+    : p.marca ? `<button class="btn sm ok" onclick="marcarPaso(this,'${p.id}','${e.etapaId}')">${esc(e.nombre)}</button>` : `<span class="mu">${esc(e.nombre)}: pendiente</span>`).join('')}</div>`;
+}
+const pasoDe = (pid, et) => { const p = G.miembros.find(x => x.id === pid); return { p, e: p.pasos.find(x => x.etapaId === et) }; };
+async function marcarPaso(btn, pid, et){
+  const { p, e } = pasoDe(pid, et);
+  await conBoton(btn, async () => { await api('marcarPaso', { personaId:pid, etapaId:et }); toast(`${e.nombre} de ${p.nombre} registrado`, 'ok'); await vGrupo(G.id); });
+}
+function formPaso(pid, et){
+  const { p, e } = pasoDe(pid, et);
+  abrirModal(e.nombre + ' de ' + p.nombre, `<form id="fPs" onsubmit="return false"><div class="rejilla">
+    ${campo('Fecha', `<input type="date" name="fecha" max="${hoyISO()}" value="${esc(e.fecha)}">`)}${campo('Hora', `<input type="time" name="hora" value="${esc((e.hora || '').slice(0, 5))}">`)}</div>
+    <div class="modal-pie"><button class="btn peligro" onclick="quitarPaso(this,'${pid}','${et}')">Quitar</button><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="cambiarPaso(this,'${pid}','${et}')">Guardar</button></div></form>`);
+}
+async function cambiarPaso(btn, pid, et){
+  const d = leerForm('fPs'); if (!d.fecha) return toast('Elige la fecha', 'err');
+  await conBoton(btn, async () => { await api('marcarPaso', { personaId:pid, etapaId:et, fecha:d.fecha, hora:d.hora }); cerrarModal(); toast('Fecha cambiada', 'ok'); vGrupo(G.id); });
+}
+async function quitarPaso(btn, pid, et){
+  if (!confirm('¿Quitar este registro? Úsalo si se marcó por error.')) return;
+  await conBoton(btn, async () => { await api('quitarPaso', { personaId:pid, etapaId:et }); cerrarModal(); toast('Registro quitado'); vGrupo(G.id); });
 }
 async function formGrupo(id){
   const g = GRUPOS.find(x => x.id === id) || { tipo:'ALCANCE', activo:true, iglesiaId: S.u.iglesiaId || '' };
@@ -54,23 +79,24 @@ async function formGrupo(id){
     ${id ? '' : campo('Tipo', `<select name="tipo">${Object.keys(GRUPO_TXT).map(t => `<option value="${t}" ${g.tipo === t ? 'selected' : ''}>${GRUPO_TXT[t]}</option>`).join('')}</select>`)}
     ${!id && esRol('ADMIN') ? campo('Iglesia *', `<select name="iglesiaId" id="grIg" onchange="cargarLideresGrupo()">${opts(iglesiasAct(), g.iglesiaId, 'Selecciona…')}</select>`) : `<input type="hidden" name="iglesiaId" id="grIg" value="${esc(g.iglesiaId)}">`}
     ${campo('Líder', '<select name="liderId" id="grLider"><option value="">Cargando…</option></select>')}
+    ${S.u.base >= 8 ? campo('Colaborador (opcional)', '<select name="colaboradorId" id="grColab"><option value="">Cargando…</option></select>') : ''}
     ${campo('Día', `<select name="dia"><option value="">—</option>${DIAS.map(d => `<option ${g.dia === d ? 'selected' : ''}>${d}</option>`).join('')}</select>`)}
     ${campo('Hora', `<input type="time" name="hora" value="${esc((g.hora || '').slice(0, 5))}">`)}
     ${campo('Lugar', `<input name="lugar" maxlength="160" value="${esc(g.lugar)}">`)}</div>
-    <p class="mu" style="margin-top:0">El líder debe tener usuario en la app y su ficha en esta iglesia.</p>
+    <p class="mu" style="margin-top:0">Los dos deben tener su cuenta en la app y haber elegido esta iglesia.</p>
     <label class="check"><input type="checkbox" name="activo" ${g.activo ? 'checked' : ''}> Grupo activo</label>
     <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarGrupo(this,'${id || ''}')">Guardar</button></div></form>`);
-  S._grLider = g.liderId || ''; cargarLideresGrupo();
+  S._grLider = g.liderId || ''; S._grColab = g.colaboradorId || ''; cargarLideresGrupo();
 }
 async function cargarLideresGrupo(){
-  const ig = $('#grIg').value, s = $('#grLider');
-  if (!ig) return void (s.innerHTML = '<option value="">Primero elige la iglesia</option>');
-  try { s.innerHTML = opts(await api('equipo', { iglesiaId:ig }), S._grLider, 'Por asignar'); } catch(e){ err(e); }
+  const ig = $('#grIg').value, s = $('#grLider'), c = $('#grColab');
+  if (!ig){ [s, c].forEach(x => { if (x) x.innerHTML = '<option value="">Primero elige la iglesia</option>'; }); return; }
+  try { const l = await api('equipo', { iglesiaId:ig }); s.innerHTML = opts(l, S._grLider, 'Por asignar'); if (c) c.innerHTML = opts(l, S._grColab, 'Ninguno'); } catch(e){ err(e); }
 }
 async function guardarGrupo(btn, id){ const d = leerForm('fGr'); d.id = id; await conBoton(btn, async () => { const nuevo = await api('guardarGrupo', d); cerrarModal(); toast('Grupo guardado', 'ok'); ir('grupos', nuevo); }); }
 async function formAgregar(){
   abrirModal('Agregar persona al grupo', `${campo('Persona', '<select id="agPer"><option value="">Cargando…</option></select>')}
-    ${G.tipo === 'INTERES' ? '' : `<p class="mu" style="margin-top:0">Al agregarla inicia la etapa ${GRUPO_TXT[G.tipo]} en su ruta.</p>`}
+    ${G.tipo === 'INTERES' ? '' : `<p class="mu" style="margin-top:0">Al agregarla inicia la etapa ${GRUPO_TXT[G.tipo]} en su ruta.${G.tipo === 'ALCANCE' && S.u.base >= 8 ? ' Debe haber terminado Mi primer paso.' : ''}</p>`}
     <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="agregarPersona(this)">Agregar</button></div>`);
   try { const ya = new Set(G.miembros.map(m => m.id)); $('#agPer').innerHTML = opts((await api('opcionesPersonas', { iglesiaId:G.iglesiaId })).filter(p => !ya.has(p.id)), '', 'Elige…'); } catch(e){ err(e); }
 }
@@ -103,7 +129,7 @@ async function guardarReunion(btn){
    ========================================================= */
 function tabSeguimiento(){
   const F = S.ficha;
-  $('#fichaCont').innerHTML = `${F.edita ? '<div style="margin-bottom:12px"><button class="btn pri" onclick="formSeguimiento()">+ Anotar contacto</button></div>' : ''}
+  $('#fichaCont').innerHTML = `${F.edita || F.consolida ? '<div style="margin-bottom:12px"><button class="btn pri" onclick="formSeguimiento()">+ Anotar contacto</button></div>' : ''}
     ${F.seguimientos.length ? F.seguimientos.map(s => `<div class="lista-item"><div><b>${esc(s.tipo)}${s.contactada ? '' : ' · No respondió'}</b>${s.nota ? `<div style="white-space:pre-line;overflow-wrap:anywhere">${esc(s.nota)}</div>` : ''}<div class="mu" style="font-size:12px">${fFecha(s.fecha)} · ${esc(s.autor)}</div></div></div>`).join('')
     : '<div class="vacio">Todavía no hay llamadas ni visitas anotadas.</div>'}`;
 }
@@ -131,21 +157,14 @@ function htmlPase(s, conNombre){
 function trasPase(){ refrescarAvisos(); S.vista === 'ficha' ? vFicha(S.ficha.persona.id) : vNuevos(); }
 async function aprobarPase(btn, id){ await conBoton(btn, async () => { await api('resolverPase', { id, aprobar:true }); toast('Paso aprobado', 'ok'); trasPase(); }); }
 function formDevolver(id){
-  abrirModal('Todavía no', `<p style="margin-top:0">La última etapa volverá a quedar en curso y avisaremos al obrero local.</p>${campo('Qué le falta (opcional)', '<textarea id="dvNota" rows="3" maxlength="500"></textarea>')}
+  abrirModal('Todavía no', `<p style="margin-top:0">La última etapa volverá a quedar en curso y avisaremos al pilar de la iglesia.</p>${campo('Qué le falta (opcional)', '<textarea id="dvNota" rows="3" maxlength="500"></textarea>')}
     <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="devolverPase(this,'${id}')">Devolver</button></div>`);
 }
-async function devolverPase(btn, id){ await conBoton(btn, async () => { await api('resolverPase', { id, aprobar:false, nota:$('#dvNota').value }); cerrarModal(); toast('Devuelto al obrero local'); trasPase(); }); }
+async function devolverPase(btn, id){ await conBoton(btn, async () => { await api('resolverPase', { id, aprobar:false, nota:$('#dvNota').value }); cerrarModal(); toast('Avisamos al pilar de la iglesia'); trasPase(); }); }
 
 /* =========================================================
-   CARGOS (dentro del formulario de usuario)
+   PERFILES
    ========================================================= */
-const textoCargos = l => (l || []).map(c => c.cargo === 'OBRERO_RED' ? `Obrero de red: ${c.pilar || nomPilar(c.pilarId)}` : c.cargo === 'OBRERO_LOCAL' ? `Obrero local: ${c.pilar || nomPilar(c.pilarId)}` : c.cargo === 'CONSOLIDADOR' ? 'Consolidador' : 'Devocionales');
-function htmlCargos(x){
-  const l = x.cargos || [], tiene = (c, p) => l.some(y => y.cargo === c && (!p || y.pilarId === p));
-  const chk = (c, p, t) => `<label class="check"><input type="checkbox" class="uCargo" data-cargo="${c}" data-pilar="${p || ''}" ${tiene(c, p) ? 'checked' : ''}> ${t}</label>`;
-  return `<fieldset class="cargos"><legend>Cargos</legend><p class="mu">Puede tener varios. Los líderes de grupo se nombran en Grupos.</p>
-    <b>En su iglesia</b>${chk('CONSOLIDADOR', '', 'Consolidador')}${pilaresAct().map(p => chk('OBRERO_LOCAL', p.id, 'Obrero principal de ' + esc(p.nombre))).join('')}
-    ${esRol('ADMIN') ? `<b>En toda la red</b>${pilaresAct().map(p => chk('OBRERO_RED', p.id, 'Obrero principal de red de ' + esc(p.nombre))).join('')}${chk('DEVOCIONAL', '', 'Escribe los devocionales')}` : ''}</fieldset>`;
-}
-const leerCargos = () => [...document.querySelectorAll('.uCargo:checked')].map(c => ({ cargo:c.dataset.cargo, pilarId:c.dataset.pilar }));
-async function cambiarPrincipal(btn, id, valor){ await conBoton(btn, async () => { await api('marcarPrincipal', { id, valor }); cerrarModal(); toast('Guardado', 'ok'); vUsuarios(); }); }
+const CARGO_TXT = { OBISPO:'Obispo', COORDINADOR:'Coordinador', OBRERO_RED:'Pilar de red', OBRERO_LOCAL:'Pilar de la iglesia', COLABORADOR:'Colaborador de pilar', CONSOLIDADOR:'Consolidador', DEVOCIONAL:'Devocionales' };
+const textoCargos = l => (l || []).map(c => { const p = c.pilar || nomPilar(c.pilarId); return CARGO_TXT[c.cargo] + (p ? ` (${p})` : ''); });
+async function cambiarPrincipal(btn, id, valor){ await conBoton(btn, async () => { await api('marcarPrincipal', { id, valor }); cerrarModal(); toast('Guardado', 'ok'); ir(S.vista); }); }

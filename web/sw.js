@@ -6,11 +6,13 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  // Solo lo que pide la página al abrirse; lo que la app consulta después (datos, códigos) no pasa por aquí
+  if (e.request.method !== 'GET' || u.origin !== location.origin || !e.request.destination) return;
+  const clave = u.origin + u.pathname; // sin lo que va después de ?, que solo dice la versión o el aviso que se tocó
   e.respondWith(fetch(e.request).then(r => {
-    if (r.ok && !u.search){ const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(e.request, c))); }
+    if (r.ok){ const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(clave, c))); }
     return r;
-  }).catch(async () => (await caches.match(e.request, { ignoreSearch:true })) || Response.error()));
+  }).catch(async () => (await caches.match(clave)) || Response.error()));
 });
 
 /* ---------- avisos con la app cerrada ---------- */

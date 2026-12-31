@@ -54,15 +54,21 @@ async function probarCorreo(btn){ const t = btn.textContent; btn.disabled = true
 async function registrarme(ev){
   ev.preventDefault();
   const d = leerForm('fReg'), b = $('#rBtn');
+  const equipo = document.querySelector('[name=esEquipo]:checked').value === 'si';
   if (d.clave !== d.repite) return toast('Las claves no coinciden', 'err');
+  if (equipo && !d.funcion) return toast('Elige cuál es tu función en el equipo principal', 'err');
   b.disabled = true; b.textContent = 'Creando tu cuenta…';
   try {
     const r = await api('registrar', d);
-    $('#fReg').reset(); entrar(r); toast('¡Te damos la bienvenida!', 'ok');
+    $('#fReg').reset(); verFuncion(); entrar(r); toast('¡Te damos la bienvenida!', 'ok');
+    // Solo es una alerta para el administrador: no da ningún acceso
+    if (equipo) try { await api('pedirEquipo', { cargo:d.funcion }); S.u.pideEquipo = d.funcion; ir('cuenta'); } catch(e){ err(e); }
     // La cuenta ya existe: si el correo falla, se puede confirmar después desde Mi perfil
     if (d.correo) try { await api('enviarCodigoCorreo', { correo: d.correo, clave: d.clave }); formCodigo(d.correo); } catch(e){ err(e); }
   } catch(e){ err(e); } finally { b.disabled = false; b.textContent = 'Crear mi cuenta'; }
 }
+
+const verFuncion = () => $('#rFuncion').classList.toggle('oculto', document.querySelector('[name=esEquipo]:checked').value !== 'si');
 
 let _instalar = null;
 const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -156,18 +162,21 @@ function codigoBarras(t){
   return `<svg class="barras" viewBox="0 0 ${x + 10} 40" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras ${esc(t)}"><path d="${r}" fill="#000"/></svg>`;
 }
 function htmlCarnet(f){
-  const cargo = [...(esRol('ADMIN','SUPERVISOR','PASTOR') ? [ROL_TXT[S.u.rol]] : []), ...(S.u.cargos || []).filter(c => c.cargo !== 'DEVOCIONAL').map(c => c.cargo === 'CONSOLIDADOR' ? 'Consolidador' : (c.cargo === 'OBRERO_RED' ? 'Obrero de red · ' : 'Obrero · ') + c.pilar), ...(S.u.grupos ? ['Líder de grupo'] : [])].slice(0, 2).join(' · ');
+  // Quien dirige lleva su cargo en el lugar del estatus; quien sirve en su iglesia lleva los dos
+  const ella = f.sexo === 'Femenino', titulos = misTitulos(), dirige = puede('ADMIN','DIRECCION','PASTOR','OBRERO_RED','SUPERVISOR');
+  const alto = !dirige ? '' : titulos[0].replace(/ \(.*/, '').replace(/^(Coordinador|Pastor|Administrador)$/, ella ? '$1a' : '$1');
+  const cargo = (dirige ? [...((titulos[0].match(/\((.*)\)/) || []).slice(1)), ...titulos.slice(1)] : S.u.caps.some(c => !['MIEMBRO','DEVOCIONAL'].includes(c)) ? titulos : []).slice(0, 2).join(' · ');
   return `<article class="carnet">
     <header><img src="logo.png" alt=""><div>Red Global<br>Restauración</div></header>
     <div class="cn-foto" data-foto="${f.fotoEn ? esc(f.id) : ''}" data-ver="${esc(f.fotoEn||'')}">${esc(iniciales(f.nombres+' '+f.apellidos))}</div>
     <h3>${esc((f.nombres+' '+f.apellidos).trim())}</h3>
     ${cargo ? `<p class="cn-cargo">${esc(cargo)}</p>` : ''}
-    <p class="cn-iglesia">${esc(f.iglesia || 'Sin iglesia asignada')}</p>
-    <div class="cn-estatus"><span class="punto" style="background:${esc(f.perfilColor||'#64748b')}"></span>${esc(f.perfil || 'Visitante')}</div>
+    <p class="cn-iglesia">${esc(puede('ADMIN','DIRECCION') ? 'Toda la red' : f.iglesia || 'Sin iglesia asignada')}</p>
+    <div class="cn-estatus"><span class="punto" style="background:${alto ? '#f97316' : esc(f.perfilColor||'#64748b')}"></span>${esc(alto || f.perfil || 'Visitante')}</div>
     <footer>${codigoBarras(f.codigo)}<span>${esc(f.codigo)}</span></footer>
   </article>`;
 }
-const sinFicha = () => `<div class="card vacio"><p>Tu usuario todavía no tiene ficha.</p>${esRol('LIDER','MIEMBRO') ? '<p>Pide a tu pastor que la vincule desde Usuarios.</p>' : '<button class="btn pri" onclick="crearFichaPropia(this)">Crear mi ficha y carnet</button>'}</div>`;
+const sinFicha = () => `<div class="card vacio"><p>Tu usuario todavía no tiene ficha.</p>${esRol('LIDER','MIEMBRO') ? '<p>Pide a tu pastor que la vincule desde Cuentas y accesos.</p>' : '<button class="btn pri" onclick="crearFichaPropia(this)">Crear mi ficha y carnet</button>'}</div>`;
 async function crearFichaPropia(btn){ const v = S.vista; await conBoton(btn, async () => { await api('crearMiFicha'); ir(v); }); }
 async function vCarnet(){
   titulo('Mi carnet'); cargando();
@@ -178,7 +187,7 @@ async function vCarnet(){
     S.mi = f;
     $('#vista').innerHTML = `<div class="cn-zona">${carnet3D(f)}
       ${f.fotoEn ? '' : `<button class="btn pri" onclick="elegirFoto('${f.id}', vCarnet)">Poner mi foto</button>`}
-      <p class="mu">Muestra este código para que te identifiquen. Tu estatus cambia solo a medida que avanzas en la ruta.</p></div>`;
+      <p class="mu">Muestra este código para que te identifiquen.${puede('ADMIN','DIRECCION') ? '' : ' Tu estatus cambia solo a medida que avanzas en la ruta.'}</p></div>`;
     animarCarnet();
   } catch(e){ fallaVista(e); }
 }
@@ -187,11 +196,27 @@ function fallaVista(e){ $('#vista').innerHTML = `<div class="card vacio">${esc(e
 /* =========================================================
    MI PERFIL
    ========================================================= */
+// La pregunta que convierte a un visitante en miembro, o la iglesia de quien ya lo es
+function htmlMiIglesia(f, igs){
+  // Quien espera que lo confirmen en el equipo principal no tiene que elegir iglesia todavía
+  if (puede('ADMIN','DIRECCION') || (S.u.pideEquipo && !f.iglesiaId)) return '';
+  const lista = sel => `<select id="miIg" aria-label="Mi iglesia"><option value="">Elige tu iglesia…</option>${igs.map(i=>`<option value="${esc(i.id)}" ${i.id===sel?'selected':''}>${esc(i.nombre)}${i.ciudad?' · '+esc(i.ciudad):''}</option>`).join('')}</select>`;
+  if (!f.iglesiaId && f.puedeCambiarIglesia) return `<div class="card pregunta"><h3>¿Quieres ser parte de la red?</h3>
+      <p>Elige tu iglesia. Desde ese momento eres miembro, y avisamos a su pastor para que te reciba.</p>
+      ${igs.length ? `<div class="fila-ig">${lista('')}<button class="btn pri" onclick="guardarMiIglesia(this)">Sí, quiero</button></div>` : '<p class="mu" style="margin:0">Todavía no hay iglesias registradas. Vuelve pronto.</p>'}</div>`;
+  const pastores = (f.pastores || []).filter(p => p.id !== f.id);
+  const estado = [f.puedeCambiarIglesia ? 'Avisamos a tu pastor. Pronto te asignarán quien te acompañe en tus primeros pasos.' : '', f.lider ? 'Te acompaña ' + esc(f.lider) + '.' : '', f.esperaGrupo ? 'Terminaste tus primeros pasos. Pronto te asignarán tu líder de grupo.' : '', f.etapa ? `Vas por ${esc(f.pilar)} · ${esc(f.etapa)}.` : ''].filter(Boolean).join(' ');
+  return `<div class="card"><div class="card-cab"><h3>Mi iglesia</h3>${f.etapa ? '<button class="btn sm" onclick="ir(\'ruta\')">Ver mi avance</button>' : ''}</div><p class="ig-nom">${esc(f.iglesia || 'Sin iglesia')}</p>
+    ${pastores.map(p => `<div class="per-fila"><div class="avatar" data-foto="${p.fotoEn ? esc(p.id) : ''}" data-ver="${esc(p.fotoEn||'')}">${esc(iniciales(p.nombre))}</div><div><b>${esc(p.nombre)}</b><div class="mu">${p.sexo === 'Femenino' ? 'Tu pastora' : 'Tu pastor'}</div></div></div>`).join('')}
+    ${estado ? `<p style="margin:12px 0 0">${estado}</p>` : ''}
+    ${(f.grupos || []).map(g => `<p style="margin:12px 0 0"><b>${esc(g.nombre)}</b><br><span class="mu">${[g.lider && 'Líder: ' + g.lider, g.dia, g.hora && fHora(g.hora), g.lugar].filter(Boolean).map(esc).join(' · ')}</span></p>`).join('')}
+    ${f.puedeCambiarIglesia && igs.length ? `<p class="mu" style="margin:16px 0 8px">¿Elegiste otra por error?</p><div class="fila-ig">${lista(f.iglesiaId)}<button class="btn" onclick="guardarMiIglesia(this)">Cambiar</button></div>` : esRol('MIEMBRO') ? '<p class="mu" style="margin:12px 0 0">Para cambiar de iglesia habla con tu pastor.</p>' : ''}</div>`;
+}
 async function vCuenta(){
   titulo('Mi perfil');
   const clave = `<div class="card"><h3>Cambiar mi clave</h3>
     ${S.u.debeCambiar ? '<div class="aviso">Por seguridad, cambia tu clave antes de continuar.</div>' : ''}
-    <p class="mu" style="margin-top:-6px">Usuario: <b>${esc(S.u.usuario)}</b> · ${ROL_TXT[S.u.rol]}</p>
+    <p class="mu" style="margin-top:-6px">Usuario: <b>${esc(S.u.usuario)}</b> · ${esc(misTitulos()[0])}</p>
     <form id="fCl" onsubmit="return false">
       ${campo('Clave actual', `<input type="password" name="actual" autocomplete="current-password">`)}
       ${campo('Nueva clave', `<input type="password" name="nueva" autocomplete="new-password">`)}
@@ -200,26 +225,30 @@ async function vCuenta(){
     </form></div>`;
   if (S.u.debeCambiar) return void ($('#vista').innerHTML = `<div class="angosto">${clave}</div>`);
   cargando();
-  let f = null, igs = [], falla = '';
-  try { f = await api('miFicha'); if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas'); } catch(e){ falla = e.message; }
+  let f = null, igs = [], falla = '', pastor = null;
+  try {
+    f = await api('miFicha');
+    if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas');
+    if (f && esRol('PASTOR') && S.u.base >= 8) pastor = await api('perfilPastor', {}) || {};
+  } catch(e){ falla = e.message; }
   if (S.vista !== 'cuenta') return;
   const correo = !CONFIG.CORREO_ACTIVO || S.u.correo === undefined ? '' : `<div class="card card-cab"><div style="min-width:0"><h3>Correo para recuperar mi clave</h3><span class="mu" style="overflow-wrap:anywhere">${S.u.correo ? 'Confirmado: '+esc(S.u.correo) : 'Sin un correo confirmado no podrás recuperar tu clave tú mismo.'}</span></div><button class="btn ${S.u.correo?'':'pri'}" onclick="formCorreo()">${S.u.correo?'Cambiar':'Confirmar correo'}</button></div>`;
   const instalar = correo + tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
   if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
   S.mi = f;
+  const servidor = S.u.caps.some(c => !['MIEMBRO','DEVOCIONAL'].includes(c));
   $('#vista').innerHTML = `<div class="angosto">
+    ${S.u.pideEquipo ? `<div class="aviso">Avisamos al administrador que eres ${PUESTO_TXT[S.u.pideEquipo]} de la red. Cuando te confirme, recibirás un aviso y verás tu perfil.</div>` : ''}
     <div class="card"><div class="ficha-cab">
       <div class="pf-foto" data-foto="${f.fotoEn ? esc(f.id) : ''}" data-ver="${esc(f.fotoEn||'')}">${esc(iniciales(f.nombres+' '+f.apellidos))}</div>
       <div style="flex:1;min-width:160px"><h2>${esc((f.nombres+' '+f.apellidos).trim())}</h2>
         <div class="mu">${esc(f.codigo)}</div>
-        <div style="margin:8px 0"><span class="badge"><span class="punto" style="background:${esc(f.perfilColor||'#64748b')}"></span>${esc(f.perfil||'Visitante')}</span></div>
+        <div class="ev-acc" style="margin:8px 0">${servidor ? misTitulos().map(t => `<span class="badge">${esc(t)}</span>`).join('') : `<span class="badge"><span class="punto" style="background:${esc(f.perfilColor||'#64748b')}"></span>${esc(f.perfil||'Visitante')}</span>`}</div>
         <button class="btn sm" onclick="elegirFoto('${f.id}', vCuenta)">${f.fotoEn ? 'Cambiar foto' : 'Poner mi foto'}</button></div>
     </div></div>
-    <div class="card"><h3>Mi iglesia</h3>${f.puedeCambiarIglesia ? `
-      ${f.iglesiaId ? '<p class="mu" style="margin-top:0">Avisamos al pastor. Pronto te asignarán a alguien que te acompañe.</p>' : '<p class="mu" style="margin-top:0">Elige a cuál asistes y avisaremos a su pastor para que te reciba.</p>'}
-      ${igs.length ? `<div class="fila-ig"><select id="miIg" aria-label="Mi iglesia">${igs.map(i=>`<option value="${esc(i.id)}" ${i.id===f.iglesiaId?'selected':''}>${esc(i.nombre)}${i.ciudad?' · '+esc(i.ciudad):''}</option>`).join('')}</select><button class="btn pri" onclick="guardarMiIglesia(this)">${f.iglesiaId?'Cambiar':'Asisto aquí'}</button></div>` : '<p class="mu">Todavía no hay iglesias registradas.</p>'}`
-      : `<p style="margin:0"><b>${esc(f.iglesia||'Sin iglesia')}</b></p><p class="mu" style="margin:4px 0 0">${f.lider ? 'Te acompaña '+esc(f.lider)+'.' : ''}${f.etapa ? ' Vas por '+esc(f.pilar)+' · '+esc(f.etapa)+'.' : ''}${esRol('MIEMBRO')?' Para cambiar de iglesia habla con tu pastor.':''}</p>`}
-      ${(f.grupos || []).map(g => `<p style="margin:12px 0 0"><b>${esc(g.nombre)}</b><br><span class="mu">${[g.dia, g.hora && fHora(g.hora), g.lugar, g.lider && 'Líder: ' + g.lider].filter(Boolean).map(esc).join(' · ')}</span></p>`).join('')}</div>
+    ${htmlMiIglesia(f, igs)}
+    ${puede('GESTIONA') && S.u.base >= 8 ? `<div class="card"><h3>Mi historial</h3><p class="mu" style="margin-top:-6px">Cuenta quién eres y tu camino en la red. Todos lo ven en Conócenos con tu nombre, tu foto y tu cargo. No escribas teléfonos ni datos personales.</p>
+      <form id="fMh" onsubmit="return false">${campo('Historial', `<textarea name="texto" rows="6" maxlength="4000" placeholder="Si lo dejas vacío, no apareces en Conócenos">${esc(f.historial)}</textarea>`)}<button class="btn pri" onclick="guardarHistorial(this)">Guardar historial</button></form></div>` : ''}
     <div class="card"><h3>Mis datos</h3><form id="fMi" onsubmit="return false"><div class="rejilla">
       ${campo('Nombres *', `<input name="nombres" maxlength="80" value="${esc(f.nombres)}">`)}
       ${campo('Apellidos', `<input name="apellidos" maxlength="80" value="${esc(f.apellidos)}">`)}
@@ -230,13 +259,22 @@ async function vCuenta(){
       ${campo('Correo', `<input type="email" name="email" maxlength="120" value="${esc(f.email)}">`)}
       ${campo('Dirección', `<input name="direccion" maxlength="250" value="${esc(f.direccion)}">`, true)}
     </div><button class="btn pri" onclick="guardarMisDatos(this)">Guardar mis datos</button></form></div>
+    ${pastor ? `<div class="card"><h3>Mi perfil de pastor</h3><p class="mu" style="margin-top:-6px">Solo lo ven tú, el obispo, los coordinadores y el administrador. Nadie de tu iglesia lo ve.</p>
+      <form id="fPa" onsubmit="return false"><div class="rejilla">
+        ${campo('Profesión', `<input name="profesion" maxlength="120" value="${esc(pastor.profesion)}">`)}
+        ${campo('Cónyuge', `<input name="conyuge" maxlength="160" value="${esc(pastor.conyuge)}">`)}
+        ${campo('Hijos', `<input name="hijos" maxlength="300" placeholder="ej: 2, de 8 y 12 años" value="${esc(pastor.hijos)}">`)}
+        ${campo('Enfermedad o condición de salud (opcional)', `<textarea name="enfermedad" rows="2" maxlength="500">${esc(pastor.enfermedad)}</textarea>`, true)}
+      </div><button class="btn pri" onclick="guardarPerfilPastor(this)">Guardar mi perfil de pastor</button></form></div>` : ''}
     ${clave}${instalar}</div>`;
 }
+async function guardarPerfilPastor(btn){ await conBoton(btn, async () => { await api('guardarPerfilPastor', leerForm('fPa')); toast('Perfil de pastor guardado','ok'); }); }
 async function guardarMisDatos(btn){
   await conBoton(btn, async () => { const f = await api('guardarMiPerfil', leerForm('fMi')); S.u.nombre = (f.nombres+' '+f.apellidos).trim(); $('#yoNombre').textContent = S.u.nombre; toast('Datos guardados','ok'); vCuenta(); });
 }
 async function guardarMiIglesia(btn){
-  await conBoton(btn, async () => { await api('elegirIglesia', { id: $('#miIg').value }); toast('Listo, avisamos al pastor','ok'); vCuenta(); });
+  const id = $('#miIg').value, era = S.mi.iglesiaId; if (!id) return toast('Elige tu iglesia','err');
+  await conBoton(btn, async () => { await api('elegirIglesia', { id }); S.u = await api('yo'); pintarYo(); toast(era ? 'Listo, avisamos a tu pastor' : '¡Ya eres miembro de la red!','ok'); ir('cuenta'); });
 }
 
 /* =========================================================
@@ -246,15 +284,16 @@ let EVENTOS = [], EV_PASADOS = false;
 const fHora = h => { if (!h) return ''; const [a,b] = h.split(':').map(Number); return ((a%12)||12)+':'+String(b).padStart(2,'0')+(a<12?' a. m.':' p. m.'); };
 async function vEventos(){
   titulo('Eventos');
-  const edita = esRol('ADMIN','PASTOR');
+  const edita = puede('GESTIONA','PASTOR');
   if (edita) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formEvento()">+ Evento</button>`;
   cargando();
   try {
-    const [evs, f] = await Promise.all([api('eventos', { pasados: EV_PASADOS }), esRol('MIEMBRO') ? api('miFicha') : null]);
+    const [evs, f] = await Promise.all([api('eventos', { pasados: EV_PASADOS }), esRol('MIEMBRO') && !puede('DIRECCION') ? api('miFicha') : null]);
     if (S.vista !== 'eventos') return;
     EVENTOS = evs;
-    const falta = f ? [!f.iglesiaId && 'elige a qué iglesia asistes', !f.fotoEn && 'pon tu foto', faltaCorreo() && 'confirma tu correo'].filter(Boolean) : [];
+    const falta = f && f.iglesiaId ? [!f.fotoEn && 'pon tu foto', faltaCorreo() && 'confirma tu correo'].filter(Boolean) : [];
     $('#vista').innerHTML = `<div class="angosto">
+      ${f && !f.iglesiaId && !S.u.pideEquipo ? `<section class="card eq-sig"><div><b>¿Quieres ser parte de la red?</b><p>Elige tu iglesia y su pastor te recibirá.</p></div><button class="btn pri" onclick="ir('cuenta')">Elegir mi iglesia</button></section>` : ''}
       ${falta.length ? `<div class="aviso card-cab"><span>Completa tu perfil: ${falta.join(', ').replace(/, ([^,]*)$/, ' y $1')}.</span><button class="btn sm" onclick="ir('cuenta')">Ir a mi perfil</button></div>` : ''}
       ${pideAvisos() ? `<div class="aviso card-cab"><span>Activa los avisos para recibir los eventos y el devocional de cada día.</span><button class="btn sm" onclick="activarAvisos(this)">Activar avisos</button></div>` : ''}
       ${edita ? `<div class="tabs" style="margin-top:0"><a class="${EV_PASADOS?'':'activo'}" onclick="EV_PASADOS=false;vEventos()">Próximos</a><a class="${EV_PASADOS?'activo':''}" onclick="EV_PASADOS=true;vEventos()">Pasados</a></div>` : ''}
@@ -275,10 +314,10 @@ function formEvento(id){
     ${campo('Hora', `<input type="time" name="hora" value="${esc((e.hora||'').slice(0,5))}">`)}
     ${campo('Termina (opcional)', `<input type="time" name="horaFin" value="${esc((e.horaFin||'').slice(0,5))}">`)}
     ${campo('Lugar', `<input name="lugar" maxlength="160" value="${esc(e.lugar)}">`)}
-    ${esRol('ADMIN') ? campo('Organiza', `<select name="iglesiaId">${opts(iglesiasAct(), e.iglesiaId, 'Toda la red')}</select>`) : ''}
+    ${puede('GESTIONA') ? campo('Organiza', `<select name="iglesiaId">${opts(iglesiasAct(), e.iglesiaId, 'Toda la red')}</select>`) : ''}
     ${campo('Descripción', `<textarea name="descripcion" rows="4" maxlength="2000">${esc(e.descripcion)}</textarea>`, true)}</div>
     <label class="check"><input type="checkbox" name="publicado" ${e.publicado?'checked':''}> Publicado: lo ven todas las personas de la red</label>
-    ${e.avisadoEn ? '<p class="mu">Ya se envió el aviso de este evento.</p>' : `<label class="check"><input type="checkbox" name="avisar" ${id?'':'checked'}> ${esRol('ADMIN') ? 'Avisar a los teléfonos: toda la red, o solo la iglesia que organiza' : 'Avisar a los teléfonos de mi iglesia'}</label>`}
+    ${e.avisadoEn ? '<p class="mu">Ya se envió el aviso de este evento.</p>' : `<label class="check"><input type="checkbox" name="avisar" ${id?'':'checked'}> ${puede('GESTIONA') ? 'Avisar a los teléfonos: toda la red, o solo la iglesia que organiza' : 'Avisar a los teléfonos de mi iglesia'}</label>`}
     <div class="modal-pie">${id?`<button class="btn peligro" onclick="borrarEvento('${id}')">Eliminar</button>`:''}<button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarEvento(this,'${id||''}')">Guardar</button></div></form>`);
 }
 async function guardarEvento(btn, id){ const d = leerForm('fEv'); d.id = id; await conBoton(btn, async () => { const r = await api('guardarEvento', d); cerrarModal(); toast(r.avisados === null ? 'Evento guardado' : 'Evento guardado y avisado a ' + r.avisados + (r.avisados === 1 ? ' persona' : ' personas'),'ok'); vEventos(); }); }
@@ -296,11 +335,11 @@ function enlaceWhatsApp(t, texto){
 async function vNuevos(){
   titulo('Por atender'); cargando();
   try {
-    const { nuevos, consolidan, fichas, pases } = await api('listarNuevos');
+    const { nuevos, consolidan, fichas, pases, esperan } = await api('listarNuevos');
     if (S.vista !== 'nuevos') return;
     const primera = pilaresAct().flatMap(p => etapasDe(p.id))[0], pri = pilaresAct().find(p => etapasDe(p.id).length);
-    $('#vista').innerHTML = `<div class="angosto">${pases.length ? `<h2 class="gr-tit">Pasos por aprobar</h2>${pases.map(s => htmlPase(s, true)).join('')}` : ''}
-      ${pases.length || nuevos.length ? '<h2 class="gr-tit">Personas nuevas</h2>' : ''}${nuevos.length ? nuevos.map(p => {
+    const hay = nuevos.length + pases.length + esperan.length;
+    $('#vista').innerHTML = `<div class="angosto">${nuevos.length ? '<h2 class="gr-tit">Quieren ser parte</h2><p class="mu gr-nota">Asígnales un consolidador para sus primeros pasos.</p>' : ''}${nuevos.length ? nuevos.map(p => {
       const eq = consolidan[p.iglesiaId] || [], op = l => l.map(x => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('');
       const co = eq.filter(x => x.cargos.includes('CONSOLIDADOR')), ot = eq.filter(x => !x.cargos.includes('CONSOLIDADOR')), wa = enlaceWhatsApp(p.telefono, `Hola ${p.nombres}, te damos la bienvenida a ${p.iglesiaNombre}.`);
       return `<article class="card nuevo" data-id="${esc(p.id)}"><div class="ficha-cab">
@@ -308,15 +347,31 @@ async function vNuevos(){
           <div style="flex:1;min-width:150px"><h3 style="margin:0">${esc(p.nombreCompleto)}</h3><div class="mu">${esc(p.iglesiaNombre)} · ${p.origen === 'interes' ? 'viene de un grupo de interés' : 'se registró el ' + fFecha(new Date(p.creado).toLocaleDateString('sv'))}</div></div>
           ${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : esc(p.telefono)}</div>
         <div class="rejilla" style="margin-top:14px">
-          ${campo('Quién la acompañará *', `<select class="nLider"><option value="">Elige…</option>${co.length?`<optgroup label="Consolidadores">${op(co)}</optgroup>`:''}${ot.length?`<optgroup label="Pastor y obreros">${op(ot)}</optgroup>`:''}</select>`)}
-          ${campo('Etapa en la que empieza', `<select class="nEtapa"><option value="">Todavía ninguna (Visitante)</option>${pri ? etapasDe(pri.id).map(e => `<option value="${e.id}" ${e === primera ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('') : ''}</select>`)}</div>
-        ${eq.length ? '' : '<p class="aviso">Esta iglesia todavía no tiene consolidadores. El pastor o el administrador los nombra en Usuarios.</p>'}
+          ${campo('Quién la acompañará *', `<select class="nLider"><option value="">Elige…</option>${co.length?`<optgroup label="Consolidadores">${op(co)}</optgroup>`:''}${ot.length?`<optgroup label="Pastor y pilares">${op(ot)}</optgroup>`:''}</select>`)}
+          ${campo('Etapa en la que empieza', `<select class="nEtapa"><option value="">Todavía ninguna</option>${pri ? etapasDe(pri.id).map(e => `<option value="${e.id}" ${e === primera ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('') : ''}</select>`)}</div>
+        ${eq.length ? '' : '<p class="aviso">Esta iglesia todavía no tiene consolidadores. El pastor o el administrador los nombra en Equipo.</p>'}
         <div class="nv-acc"><button class="btn pri" onclick="asignarNuevo(this)">Asignar</button>
           ${p.origen === 'app' ? `<button class="btn" onclick="formVincular('${p.id}')">Ya tenía ficha</button>` : ''}
           <button class="btn peligro" onclick="rechazarNuevo('${p.id}')">No es de esta iglesia</button></div></article>`; }).join('')
-      : `<div class="card vacio">${pases.length ? 'No hay personas nuevas.' : 'Todo al día. Aquí aparecerán las personas nuevas' + (puede('ADMIN','PASTOR') ? ' y los pasos por aprobar.' : '.')}</div>`}</div>`;
+      : ''}
+      ${esperan.length ? `<h2 class="gr-tit">Esperan su líder de grupo</h2><p class="mu gr-nota">Ya terminaron Mi primer paso.</p>${esperan.map(htmlEspera).join('')}` : ''}
+      ${pases.length ? `<h2 class="gr-tit">Pasos por aprobar</h2>${pases.map(s => htmlPase(s, true)).join('')}` : ''}
+      ${hay ? '' : `<div class="card vacio">Todo al día. Aquí aparecerán las personas nuevas, quienes esperan su líder de grupo${puede('ADMIN','PASTOR') ? ' y los pasos por aprobar' : ''}.</div>`}</div>`;
     S.equipo = fichas; S.nuevos = nuevos;
   } catch(e){ fallaVista(e); }
+}
+function htmlEspera(p){
+  const wa = enlaceWhatsApp(p.telefono, `Hola ${p.nombre.split(' ')[0]}, te escribo de ${p.iglesiaNombre}.`);
+  return `<article class="card espera" data-id="${esc(p.id)}"><div class="ficha-cab"><div class="avatar" data-foto="${p.fotoEn ? esc(p.id) : ''}" data-ver="${esc(p.fotoEn||'')}">${esc(iniciales(p.nombre))}</div>
+      <div style="flex:1;min-width:150px"><h3 style="margin:0"><a onclick="ir('ficha','${p.id}')">${esc(p.nombre)}</a></h3><div class="mu">${esc(p.iglesiaNombre)}${p.desde ? ' · terminó el ' + fFecha(p.desde) : ''}</div></div>
+      ${wa ? `<a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>
+    ${p.grupos.length ? `<div class="fila-ig" style="margin-top:14px"><select class="eGrupo" aria-label="Líder de grupo de ${esc(p.nombre)}"><option value="">Elige su líder…</option>${p.grupos.map(g => `<option value="${esc(g.id)}">${esc([g.liderNombre, g.nombre, cuando(g)].filter(Boolean).join(' · '))}</option>`).join('')}</select><button class="btn pri" onclick="asignarGrupo(this)">Asignar</button></div>`
+      : '<p class="aviso" style="margin:14px 0 0">Esta iglesia todavía no tiene grupos de alcance con líder. <a onclick="ir(\'grupos\')">Crear uno</a></p>'}</article>`;
+}
+async function asignarGrupo(btn){
+  const c = btn.closest('.espera'), grupoId = c.querySelector('.eGrupo').value;
+  if (!grupoId) return toast('Elige a su líder de grupo','err');
+  await conBoton(btn, async () => { await api('agregarAGrupo', { grupoId, personaId:c.dataset.id }); toast('Asignada. Les avisamos a los dos','ok'); refrescarAvisos(); vNuevos(); });
 }
 async function asignarNuevo(btn){
   const c = btn.closest('.nuevo'), liderId = c.querySelector('.nLider').value;
@@ -341,7 +396,18 @@ async function vincular(btn, id){
 /* =========================================================
    AVISOS
    ========================================================= */
-let AVISOS = [], _tAvisos = null, _ultAviso = null;
+let AVISOS = [], _tAvisos = null, _ultAviso = null, _permisos = null;
+// Si le dan un perfil nuevo, el menú cambia solo; si le quitan el acceso, se cierra su sesión
+async function revisarPermisos(){
+  try {
+    const p = await ACC.misPermisos();
+    if (!S.u) return;
+    if (p === null){ salir(true); return toast('Ya no tienes acceso a la app. Habla con tu pastor o con el administrador', 'err'); }
+    const t = JSON.stringify(p), cambio = _permisos !== null && _permisos !== t;
+    _permisos = t;
+    if (cambio){ S.u = await api('yo'); pintarYo(); document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === S.vista)); }
+  } catch(e){}
+}
 async function refrescarAvisos(){
   if (!S.u) return;
   const antes = _ultAviso;
@@ -353,8 +419,8 @@ async function refrescarAvisos(){
   el.textContent = n > 9 ? '9+' : n; el.classList.toggle('oculto', !n);
   $('#campana').setAttribute('aria-label', n ? 'Avisos: ' + n + ' sin leer' : 'Avisos');
 }
-function iniciarAvisos(){ clearInterval(_tAvisos); AVISOS = []; _ultAviso = null; sincronizarPush(); refrescarAvisos().then(abrirDesdeAviso); _tAvisos = setInterval(() => { if (!document.hidden && S.u) refrescarAvisos(); }, 60000); }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescarAvisos(); });
+function iniciarAvisos(){ clearInterval(_tAvisos); AVISOS = []; _ultAviso = null; _permisos = null; revisarPermisos(); sincronizarPush(); refrescarAvisos().then(abrirDesdeAviso); _tAvisos = setInterval(() => { if (!document.hidden && S.u){ refrescarAvisos(); revisarPermisos(); } }, 60000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.u){ refrescarAvisos(); revisarPermisos(); } });
 async function verAvisos(){
   await refrescarAvisos();
   abrirModal('Avisos', (pideAvisos() ? `<button class="btn pri" style="width:100%;margin-bottom:12px" onclick="activarAvisos(this)">Activar avisos con sonido</button>` : '') + (AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>'));
@@ -363,7 +429,10 @@ async function verAvisos(){
 }
 function abrirAviso(id){
   const a = AVISOS.find(x => x.id === id); cerrarModal(); if (!a) return;
-  if (a.tipo === 'nuevo' || a.tipo === 'pase') ir('nuevos'); else if (a.tipo === 'alerta') { invalidar(); ir('ficha', a.personaId); } else if (a.tipo === 'grupo') ir('grupos'); else if (a.tipo === 'evento') ir('eventos'); else if (a.tipo === 'devocional') ir('devocional'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
+  if (['nuevo','pase','sinlider'].includes(a.tipo)) ir('nuevos'); else if (a.tipo === 'equipo') ir('equipo'); else if (a.tipo === 'avance') ir('ruta');
+  // Un perfil nuevo cambia el menú: se vuelve a entrar para verlo
+  else if (a.tipo === 'cargo') api('sesion').then(d => entrar(d)).catch(err);
+  else if (a.tipo === 'paso') { invalidar(); ir('ficha', a.personaId); } else if (a.tipo === 'alerta') { invalidar(); ir('ficha', a.personaId); } else if (a.tipo === 'grupo') ir('grupos'); else if (a.tipo === 'evento') ir('eventos'); else if (a.tipo === 'devocional') ir('devocional'); else if (a.tipo === 'asignado') { invalidar(); ir('ficha', a.personaId); } else ir('cuenta');
 }
 
 /* ---------- avisos al teléfono, con la app cerrada ---------- */

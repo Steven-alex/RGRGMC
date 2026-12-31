@@ -22,6 +22,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Códigos para copiar desde la app y número de versión
+        run: |
+          sh supabase/unir.sh
+          mkdir -p web/codigos
+          cp supabase/actualizar.sql web/codigos/actualizar.sql.txt
+          cp supabase/functions/admin-usuarios/index.ts web/codigos/index.ts.txt
+          # Cada publicación lleva su número: así nadie abre la página con archivos viejos y nuevos mezclados
+          sed -i -E "s/(src|href)=\"([a-z-]+\.(js|css))\"/\1=\"\2?v=${GITHUB_SHA::7}\"/" web/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
