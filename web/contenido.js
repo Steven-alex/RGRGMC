@@ -14,6 +14,7 @@ function htmlDevocional(d){
     <div class="ev-acc"><button class="btn" onclick="compartirDevocional('${d.id}')">Compartir</button>${puede('GESTIONA','DEVOCIONAL') ? `<button class="btn" onclick="formDevocional('${d.id}')">Editar</button>` : ''}</div></article>`;
 }
 async function vDevocional(id){
+  if (S.vista !== 'devocional') return;
   titulo('Devocional');
   if (puede('GESTIONA','DEVOCIONAL')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formDevocional()">+ Devocional</button>`;
   cargando();
@@ -101,6 +102,7 @@ function htmlConocenos(edita){
   return bloques + lideres + (programas.length || edita ? `<div class="card-cab" style="margin:22px 0 12px"><h2 class="prog-tit">Lo que ofrecemos</h2>${edita ? '<button class="btn pri sm" onclick="formPrograma()">+ Programa</button>' : ''}</div>${progs}` : '');
 }
 async function vConocenos(){
+  if (S.vista !== 'conocenos') return;
   titulo('Conócenos'); cargando();
   try { const [i, lideres] = await Promise.all([api('infoRed'), api('lideresRed').catch(() => [])]); INFO = Object.assign(i, { lideres }); if (S.vista === 'conocenos') $('#vista').innerHTML = `<div class="angosto">${htmlConocenos(puede('GESTIONA')) || '<div class="card vacio">Pronto habrá información aquí.</div>'}</div>`; } catch(e){ fallaVista(e); }
 }

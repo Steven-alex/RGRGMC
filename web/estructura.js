@@ -22,17 +22,24 @@ function puestosIglesia(ig){
 }
 
 async function vEquipo(ig){
+  if (S.vista !== 'equipo') return; // terminó de guardar, pero ya se abrió otra pantalla
   titulo('Equipo'); cargando();
   try {
-    EQ = await api('estructura');
+    EQ = await api('estructura'); EQ.estado.funcion = FUNCION !== false;
     if (S.vista !== 'equipo') return;
     // Sin la base al día no se puede asignar nada: primero se muestra solo ese paso
-    if (S.u.base < 8 && !(EQ.estado.base && esRol('ADMIN'))) return void ($('#vista').innerHTML = `<div class="angosto">${esRol('ADMIN') ? htmlEstado() : '<div class="card vacio">El administrador está actualizando la app. Vuelve en un rato.</div>'}</div>`);
+    if (S.u.base < 8 && !(EQ.estado.base && esRol('ADMIN'))) { if (FUNCION === null && esRol('ADMIN')) revisarFuncion(ig); return void ($('#vista').innerHTML = `<div class="angosto">${esRol('ADMIN') ? htmlEstado() : '<div class="card vacio">El administrador está actualizando la app. Vuelve en un rato.</div>'}</div>`); }
     if (S.u.base < 8) return entrar(await api('sesion'), 'equipo');
     const mia = esRol('ADMIN') ? ig : S.u.iglesiaId;
-    if (mia){ if (esRol('ADMIN')) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('equipo')">← Toda la red</button>`; pintarIglesia(mia); }
+    if (mia){ if (esRol('ADMIN')) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('equipo', '')">← Toda la red</button>`; pintarIglesia(mia); }
     else pintarRed();
+    if (FUNCION === null && esRol('ADMIN')) revisarFuncion(ig);
   } catch(e){ fallaVista(e); }
+}
+// Despertar la función puede tardar: se revisa aparte, una vez por visita, y nadie tiene que esperarla
+async function revisarFuncion(ig){
+  const bien = await api('funcionAlDia').catch(() => true);
+  if (!bien) vEquipo(ig);
 }
 
 /* ---------- piezas ---------- */
@@ -56,12 +63,13 @@ function htmlEstado(){
     ${e.base ? '' : `<ol class="pasos act"><li><span>Copia el código.</span><button class="btn pri" onclick="copiarCodigo('actualizar.sql')">Copiar código</button></li>
       <li><span>Abre el editor de Supabase. Llegas directo a una consulta nueva.</span>${abrir('sql/new')}</li>
       <li><span>Pega el código ahí y toca <b>Run</b>. Si aparece una advertencia, confirma: el código reemplaza reglas de permisos, no borra datos.</span></li>
-      <li><span>Cuando abajo diga <b>Listo</b>, vuelve a esta pantalla.</span>${e.funcion ? `<button class="btn" onclick="ir('equipo')">Ya lo hice</button>` : ''}</li></ol>`}
+      <li><span>Cuando abajo diga <b>Listo</b>, vuelve a esta pantalla.</span>${e.funcion ? `<button class="btn" onclick="yaLoHice()">Ya lo hice</button>` : ''}</li></ol>`}
     ${e.funcion ? '' : `<div class="eq-fun"><b>${e.base ? 'Falta' : 'Y después'} la función admin-usuarios</b><ol class="pasos act"><li><span>Copia este otro código.</span><button class="btn ${e.base ? 'pri' : ''}" onclick="copiarCodigo('functions/admin-usuarios/index.ts')">Copiar código de la función</button></li>
       <li><span>Abre las funciones y entra en <b>admin-usuarios → Code</b>.</span>${abrir('functions')}</li>
-      <li><span>Borra lo que hay, pega el código y toca <b>Deploy</b>. Luego vuelve a esta pantalla.</span><button class="btn" onclick="ir('equipo')">Ya lo hice</button></li></ol></div>`}</section>`;
+      <li><span>Borra lo que hay, pega el código y toca <b>Deploy</b>. Luego vuelve a esta pantalla.</span><button class="btn" onclick="yaLoHice()">Ya lo hice</button></li></ol></div>`}</section>`;
 }
 const COD = {};
+function yaLoHice(){ FUNCION = null; olvidar(); ir('equipo'); }
 async function bajarCodigo(archivo){
   if (COD[archivo]) return COD[archivo];
   const r = await fetch('codigos/' + archivo.split('/').pop() + '.txt', { cache:'no-store' });
@@ -202,8 +210,9 @@ async function quitarRol(id){
 let RED = null;
 const SERVICIO_TXT = { PASTOR:'Pastor', PASTORA:'Pastora', OBRERO_LOCAL:'Pilar', COLABORADOR:'Colaborador', CONSOLIDADOR:'Consolidador', LIDER_GRUPO:'Líder de grupo', COLAB_GRUPO:'Colaborador de grupo' };
 async function vRed(id){
+  if (S.vista !== 'red') return;
   titulo('Iglesias');
-  if (id) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('red')">← Todas</button>`;
+  if (id) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('red', '')">← Todas</button>`;
   if (!RED || !id) cargando();
   try {
     if (!RED || !id) RED = await api('red');

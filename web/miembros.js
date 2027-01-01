@@ -191,7 +191,8 @@ async function vCarnet(){
     animarCarnet();
   } catch(e){ fallaVista(e); }
 }
-function fallaVista(e){ $('#vista').innerHTML = `<div class="card vacio">${esc(e.message)}</div>`; }
+const htmlFalla = m => `<div class="card vacio falla">${esc(m)}<button class="btn" onclick="ir(S.vista, S.arg)">Intentar de nuevo</button></div>`;
+function fallaVista(e, donde){ const x = S.u && $(donde || '#vista'); if (x) x.innerHTML = htmlFalla(e.message); }
 
 /* =========================================================
    MI PERFIL
@@ -213,6 +214,7 @@ function htmlMiIglesia(f, igs){
     ${f.puedeCambiarIglesia && igs.length ? `<p class="mu" style="margin:16px 0 8px">¿Elegiste otra por error?</p><div class="fila-ig">${lista(f.iglesiaId)}<button class="btn" onclick="guardarMiIglesia(this)">Cambiar</button></div>` : esRol('MIEMBRO') ? '<p class="mu" style="margin:12px 0 0">Para cambiar de iglesia habla con tu pastor.</p>' : ''}</div>`;
 }
 async function vCuenta(){
+  if (S.vista !== 'cuenta') return;
   titulo('Mi perfil');
   const clave = `<div class="card"><h3>Cambiar mi clave</h3>
     ${S.u.debeCambiar ? '<div class="aviso">Por seguridad, cambia tu clave antes de continuar.</div>' : ''}
@@ -227,14 +229,14 @@ async function vCuenta(){
   cargando();
   let f = null, igs = [], falla = '', pastor = null;
   try {
-    f = await api('miFicha');
-    if (f && f.puedeCambiarIglesia) igs = await api('iglesiasPublicas');
-    if (f && esRol('PASTOR') && S.u.base >= 8) pastor = await api('perfilPastor', {}) || {};
+    const esPastor = esRol('PASTOR') && S.u.base >= 8;
+    [f, igs, pastor] = await Promise.all([api('miFicha'), esRol('MIEMBRO') ? api('iglesiasPublicas').catch(() => []) : [], esPastor ? api('perfilPastor', {}) : null]);
+    if (esPastor) pastor = f ? pastor || {} : null;
   } catch(e){ falla = e.message; }
   if (S.vista !== 'cuenta') return;
   const correo = !CONFIG.CORREO_ACTIVO || S.u.correo === undefined ? '' : `<div class="card card-cab"><div style="min-width:0"><h3>Correo para recuperar mi clave</h3><span class="mu" style="overflow-wrap:anywhere">${S.u.correo ? 'Confirmado: '+esc(S.u.correo) : 'Sin un correo confirmado no podrás recuperar tu clave tú mismo.'}</span></div><button class="btn ${S.u.correo?'':'pri'}" onclick="formCorreo()">${S.u.correo?'Cambiar':'Confirmar correo'}</button></div>`;
   const instalar = correo + tarjetaAvisos() + (instalada() ? '' : `<div class="card card-cab"><div><h3>Instala la app</h3><span class="mu">Tenla en la pantalla de inicio de tu teléfono.</span></div><button class="btn" onclick="instalarApp()">Instalar</button></div>`);
-  if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? `<div class="card vacio">${esc(falla)}</div>` : sinFicha()}${clave}${instalar}</div>`);
+  if (!f) return void ($('#vista').innerHTML = `<div class="angosto">${falla ? htmlFalla(falla) : sinFicha()}${clave}${instalar}</div>`);
   S.mi = f;
   const servidor = S.u.caps.some(c => !['MIEMBRO','DEVOCIONAL'].includes(c));
   $('#vista').innerHTML = `<div class="angosto">
@@ -283,6 +285,7 @@ async function guardarMiIglesia(btn){
 let EVENTOS = [], EV_PASADOS = false;
 const fHora = h => { if (!h) return ''; const [a,b] = h.split(':').map(Number); return ((a%12)||12)+':'+String(b).padStart(2,'0')+(a<12?' a. m.':' p. m.'); };
 async function vEventos(){
+  if (S.vista !== 'eventos') return;
   titulo('Eventos');
   const edita = puede('GESTIONA','PASTOR');
   if (edita) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formEvento()">+ Evento</button>`;
@@ -333,6 +336,7 @@ function enlaceWhatsApp(t, texto){
   return n.length >= 10 ? 'https://wa.me/' + n + '?text=' + encodeURIComponent(texto) : '';
 }
 async function vNuevos(){
+  if (S.vista !== 'nuevos') return;
   titulo('Por atender'); cargando();
   try {
     const { nuevos, consolidan, fichas, pases, esperan } = await api('listarNuevos');
@@ -413,17 +417,25 @@ async function refrescarAvisos(){
   const antes = _ultAviso;
   try { AVISOS = await ACC.notificaciones(); } catch(e){ return; }
   _ultAviso = AVISOS.length ? AVISOS[0].id : 0;
+  if (antes !== null && _ultAviso !== antes) olvidar(); // algo cambió: que se vea al abrir
   // Con los avisos del teléfono activos ya sonó el teléfono
   if (antes !== null && AVISOS.some(a => !a.leida && a.id > antes) && !avisosActivos()) timbre();
   const n = AVISOS.filter(a => !a.leida).length, el = $('#campanaN');
   el.textContent = n > 9 ? '9+' : n; el.classList.toggle('oculto', !n);
   $('#campana').setAttribute('aria-label', n ? 'Avisos: ' + n + ' sin leer' : 'Avisos');
 }
-function iniciarAvisos(){ clearInterval(_tAvisos); AVISOS = []; _ultAviso = null; _permisos = null; revisarPermisos(); sincronizarPush(); refrescarAvisos().then(abrirDesdeAviso); _tAvisos = setInterval(() => { if (!document.hidden && S.u){ refrescarAvisos(); revisarPermisos(); } }, 60000); }
+function iniciarAvisos(){ clearInterval(_tAvisos); AVISOS = []; _ultAviso = null; _permisos = YO && YO.perm ? JSON.stringify(YO.perm) : null; sincronizarPush(); refrescarAvisos().then(abrirDesdeAviso); _tAvisos = setInterval(() => { if (!document.hidden && S.u){ refrescarAvisos(); revisarPermisos(); } }, 60000); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.u){ refrescarAvisos(); revisarPermisos(); } });
 async function verAvisos(){
-  await refrescarAvisos();
-  abrirModal('Avisos', (pideAvisos() ? `<button class="btn pri" style="width:100%;margin-bottom:12px" onclick="activarAvisos(this)">Activar avisos con sonido</button>` : '') + (AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>'));
+  // Abre con lo que ya se sabe y, si al preguntar llegó algo nuevo, lo agrega
+  if (_ultAviso === null) await refrescarAvisos(); else {
+    const antes = _ultAviso; pintarAvisos(); await refrescarAvisos();
+    if (_ultAviso === antes || !$('#modalCuerpo .avs')) return;
+  }
+  pintarAvisos();
+}
+function pintarAvisos(){
+  abrirModal('Avisos', '<div class="avs">' + (pideAvisos() ? `<button class="btn pri" style="width:100%;margin-bottom:12px" onclick="activarAvisos(this)">Activar avisos con sonido</button>` : '') + (AVISOS.length ? AVISOS.map(a => `<button class="av ${a.leida?'':'nueva'}" onclick="abrirAviso(${Number(a.id)})"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span><small>${esc(new Date(a.creado).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}))}</small></button>`).join('') : '<div class="vacio">No tienes avisos</div>') + '</div>');
   const ids = AVISOS.filter(a => !a.leida).map(a => a.id);
   if (ids.length) ACC.leerNotificaciones({ ids }).then(refrescarAvisos).catch(() => {});
 }

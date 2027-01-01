@@ -26,7 +26,8 @@ async function vGrupos(id){
   } catch(e){ fallaVista(e); }
 }
 async function vGrupo(id){
-  titulo('Grupo'); $('#topAcc').innerHTML = `<button class="btn" onclick="ir('grupos')">← Volver</button>`;
+  if (S.vista !== 'grupos') return;
+  titulo('Grupo'); $('#topAcc').innerHTML = `<button class="btn" onclick="ir('grupos', '')">← Volver</button>`;
   cargando();
   try {
     GRUPOS = await api('grupos');

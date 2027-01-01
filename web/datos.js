@@ -62,11 +62,12 @@ function fila(o, columnas){
   return r;
 }
 
+const SIN_RED = 'Sin conexión. Revisa tu internet e intenta de nuevo';
 function fallo(e){
   const m = (e && e.message) || String(e);
   if (/row-level security/i.test(m)) return new Error('No tienes permiso para esta acción');
   if (/personas_cedula_uk/.test(m)) return new Error('Esa cédula ya está registrada en la red');
-  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return new Error('Sin conexión. Revisa tu internet e intenta de nuevo');
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return new Error(SIN_RED);
   if (/JWT expired|invalid JWT|refresh_token/i.test(m)) return new Error('SESION');
   return new Error(m);
 }
@@ -100,17 +101,20 @@ async function funcionUsuarios(accion, d){
 
 /* ---------- sesión y configuración ---------- */
 let _equipo = {}; // nombres del equipo por iglesia
+let FUNCION = null; // si la función admin-usuarios está al día: se revisa aparte, una vez por visita
 const puedeYo = (...c) => c.some(x => YO.caps.includes(x));
 const publicoYo = u => Object.assign(publico(u), u.perm, { caps: u.caps, base: u.base });
 const alDia = () => YO.base >= 8; // la base ya tiene el orden nuevo
-async function cargarYo(){
+async function cargarYo(conConfig){
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return null;
-  const r = await q(sb.from('usuarios').select('*').eq('id', session.user.id).maybeSingle());
+  // Todo se pide a la vez: cada consulta que espera a otra es un viaje más hasta la base.
+  // Al entrar, también las personas: las usa la primera pantalla de casi todos
+  if (conConfig) personasVisibles().catch(() => {});
+  const [r, { data }, v] = await Promise.all([q(sb.from('usuarios').select('*').eq('id', session.user.id).maybeSingle()), sb.rpc('mis_permisos'), sb.rpc('version_base'), conConfig ? cargarConfig() : null]);
   if (!r || !r.activo) { await sb.auth.signOut(); return null; }
   YO = camel(r);
   // Cargos y grupos de quien entró. Si la base aún no los tiene, funciona con el rol de antes
-  const [{ data }, v] = await Promise.all([sb.rpc('mis_permisos'), sb.rpc('version_base')]);
   YO.base = v.data || 0;
   YO.perm = data || { cargos: YO.rol === 'LIDER' ? [{ cargo:'CONSOLIDADOR' }] : [], grupos: 0, principal: false, recibe: ['ADMIN','PASTOR'].includes(YO.rol) };
   const cs = YO.perm.cargos.map(c => c.cargo), dir = cs.includes('OBISPO') || cs.includes('COORDINADOR');
@@ -133,12 +137,14 @@ function exigir(...roles){ if (!YO || !puedeYo(...roles)) throw new Error('No ti
 /* ---------- personas visibles (con caché corta) ---------- */
 let _cachePer = null;
 async function personasVisibles(){
-  if (_cachePer && Date.now() - _cachePer.t < 20000) return _cachePer.d;
-  const d = await todos('personas');
-  _cachePer = { t: Date.now(), d };
-  return d;
+  if (_cachePer && Date.now() - _cachePer.t < 60000) return _cachePer.d;
+  const c = _cachePer = { t: Date.now(), d: todos('personas') };
+  c.d.then(v => { c.v = v; }, () => { if (_cachePer === c) _cachePer = null; });
+  return c.d;
 }
 function invalidar(){ _cachePer = null; }
+// Para las cuentas basta el nombre, el sexo y el teléfono: la red completa pesa mucho más
+const personasBreves = () => _cachePer && Date.now() - _cachePer.t < 60000 ? _cachePer.d : todos('personas', 'id,nombres,apellidos,sexo,telefono');
 // En listas y estadísticas el líder no se ve a sí mismo, solo a su red
 function sinMiPersona(ps){ return YO.rol === 'LIDER' ? ps.filter(p => p.id !== YO.personaId) : ps; }
 
@@ -191,24 +197,25 @@ function ruta(){
 const ACC = {
   /* ----- sesión ----- */
   async sesion(){
-    const u = await cargarYo();
+    const u = await cargarYo(true);
     if (!u) throw new Error('SESION');
-    return { usuario: publicoYo(u), config: await cargarConfig() };
+    return { usuario: publicoYo(u), config: CFG };
   },
   async login(d){
     const usuario = txt(d.usuario).toLowerCase();
     const { error } = await sb.auth.signInWithPassword({ email: usuario + '@' + DOMINIO, password: d.clave || '' });
-    if (error) throw new Error(/Failed to fetch/i.test(error.message) ? 'Sin conexión' : 'Usuario o clave incorrectos');
-    const u = await cargarYo();
+    if (error) throw new Error(/Failed to fetch/i.test(error.message) ? SIN_RED : 'Usuario o clave incorrectos');
+    const u = await cargarYo(true);
     if (!u) throw new Error('Tu usuario está desactivado');
     sb.rpc('registrar_acceso').then(() => {});
-    return { usuario: publicoYo(u), config: await cargarConfig() };
+    return { usuario: publicoYo(u), config: CFG };
   },
   async versionBase(){ const { data } = await sb.rpc('version_base'); return data || 0; },
   // null: a esta cuenta le quitaron el acceso
   async misPermisos(){ const { data, error } = await sb.rpc('mis_permisos'); if (error) throw error; return data; },
   async yo(){ await cargarYo(); return publicoYo(YO); },
-  async logout(){ await sb.auth.signOut({ scope: 'local' }); YO = null; invalidar(); return true; },
+  // Primero se olvida todo aquí: si otra persona entra enseguida, lo que falte de esta salida no la toca
+  async logout(){ YO = null; invalidar(); await sb.auth.signOut({ scope: 'local' }); return true; },
   async hayUsuarios(){ return await q(sb.rpc('hay_usuarios')); },
   async crearAdmin(d){ await funcionUsuarios('bootstrap', d); return ACC.login({ usuario: d.usuario, clave: d.clave }); },
   async registrar(d){
@@ -273,18 +280,14 @@ const ACC = {
   /* ----- pantalla Equipo ----- */
   async estructura(){
     exigir('ADMIN', 'PASTOR');
-    _equipo = {}; invalidar();
-    const estado = { base: true, funcion: true };
-    if (YO.rol === 'ADMIN') {
-      const { data } = await sb.rpc('version_base');
-      estado.base = data >= 8;
-      // La función al día rechaza el rol antiguo; la anterior pide la iglesia. En ningún caso crea nada
-      const r = await sb.functions.invoke('admin-usuarios', { body: { accion: 'guardar', usuario: 'revision-version', nombre: 'x', rol: 'LIDER' } });
-      estado.funcion = !r.error && r.data && r.data.error === 'Rol inválido';
-    }
-    const [usuarios, grupos] = await Promise.all([cuentas(), ACC.grupos().catch(() => [])]);
-    if (YO.rol === 'ADMIN') await cargarConfig();
-    return { usuarios, grupos, estado };
+    _equipo = {};
+    const [usuarios, grupos, base] = await Promise.all([cuentas(), ACC.grupos().catch(() => []), YO.rol === 'ADMIN' && !alDia() ? ACC.versionBase() : 8]);
+    return { usuarios, grupos, estado: { base: base >= 8 } };
+  },
+  // La función al día rechaza el rol antiguo; la anterior pide la iglesia. En ningún caso crea nada
+  async funcionAlDia(){
+    const r = await sb.functions.invoke('admin-usuarios', { body: { accion: 'guardar', usuario: 'revision-version', nombre: 'x', rol: 'LIDER' } });
+    return FUNCION = !r.error && !!r.data && r.data.error === 'Rol inválido';
   },
   async ponerCargo(d){
     const sin = (l, c, p) => l.filter(x => !(x.cargo === c && (x.pilarId || '') === (p || '')));
@@ -332,22 +335,22 @@ const ACC = {
   /* ----- personas nuevas por atender ----- */
   async listarNuevos(){
     exigir('RECIBE');
-    invalidar();
-    const todas = await personasVisibles(), m = mapas(todas);
-    if (todas.length && todas[0].atendida === undefined) throw new Error('Falta actualizar la base de datos. El administrador lo ve en Equipo');
-    const nuevos = todas.filter(p => p.atendida === false).map(p => enriquecer(p, m)).sort((a, b) => a.creado < b.creado ? 1 : -1);
+    const aprueba = puedeYo('ADMIN', 'PASTOR'), grupos = alDia() ? ACC.grupos() : Promise.resolve([]);
+    const pideEquipo = l => { new Set(l.map(p => p.iglesiaId)).forEach(ig => { if (ig) equipoDe(ig).catch(() => {}); }); return l; };
+    // Los grupos y el equipo casi siempre hacen falta después: se piden ya, sin esperar a saberlo
+    grupos.catch(() => {}); pideEquipo([YO, ...((_cachePer && _cachePer.v) || []).filter(p => p.atendida === false)]);
+    // Quienes acaban de llegar se preguntan siempre; el resto de la red pesa más y puede tener un minuto
+    let [todas, llegaron, pases, esperan] = await Promise.all([personasVisibles(), todos('personas', '*', x => x.eq('atendida', false)).then(pideEquipo, e => { throw faltaSQL(e); }), aprueba ? q(sb.from('pases').select('*').eq('estado', 'pendiente').order('creado')) : [], alDia() ? rpc('esperan_grupo').then(camel) : []]);
+    if (pases.some(s => !todas.some(p => p.id === s.persona_id))){ invalidar(); todas = await personasVisibles(); }
+    const m = mapas(todas);
+    const nuevos = llegaron.map(p => enriquecer(p, m)).sort((a, b) => a.creado < b.creado ? 1 : -1);
     const igs = [...new Set(nuevos.map(p => p.iglesiaId))], consolidan = {};
-    await Promise.all(igs.map(async ig => { consolidan[ig] = (await equipoDe(ig)).filter(x => x.cargos.some(c => ['CONSOLIDADOR','OBRERO_LOCAL','PASTOR'].includes(c))); }));
+    // Quienes terminaron Mi primer paso esperan que un pilar les asigne líder de grupo
+    const [gs] = await Promise.all([esperan.length ? grupos : [], ...igs.map(async ig => { consolidan[ig] = !ig ? [] : (await equipoDe(ig)).filter(x => x.cargos.some(c => ['CONSOLIDADOR','OBRERO_LOCAL','PASTOR'].includes(c))); })]);
     const fichas = todas.filter(p => igs.includes(p.iglesiaId) && p.atendida !== false && p.origen === 'equipo')
       .map(p => ({ id: p.id, nombre: nombreDe(p), iglesiaId: p.iglesiaId })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    const pases = puedeYo('ADMIN', 'PASTOR') ? camel(await q(sb.from('pases').select('*').eq('estado', 'pendiente').order('creado')))
-      .map(s => Object.assign(s, { nombre: nombreDe(m.per[s.personaId]), iglesiaNombre: (m.igl[(m.per[s.personaId] || {}).iglesiaId] || {}).nombre || '' })) : [];
-    // Terminaron Mi primer paso y esperan que un pilar les asigne líder de grupo
-    let esperan = alDia() ? camel(await rpc('esperan_grupo')) : [];
-    if (esperan.length) {
-      const gs = (await ACC.grupos()).filter(g => g.activo && g.tipo === 'ALCANCE' && g.liderId);
-      esperan = esperan.map(p => Object.assign(p, { iglesiaNombre: (m.igl[p.iglesiaId] || {}).nombre || '', grupos: gs.filter(g => g.iglesiaId === p.iglesiaId) }));
-    }
+    pases = camel(pases).map(s => Object.assign(s, { nombre: nombreDe(m.per[s.personaId]), iglesiaNombre: (m.igl[(m.per[s.personaId] || {}).iglesiaId] || {}).nombre || '' }));
+    esperan = esperan.map(p => Object.assign(p, { iglesiaNombre: (m.igl[p.iglesiaId] || {}).nombre || '', grupos: gs.filter(g => g.activo && g.tipo === 'ALCANCE' && g.liderId && g.iglesiaId === p.iglesiaId) }));
     return { nuevos, consolidan, fichas, pases, esperan };
   },
   async asignarNuevo(d){ await rpc('asignar_nuevo', { pid: d.id, lider: d.liderId, etapa: d.etapaId || null }); despachar(); invalidar(); return true; },
@@ -362,16 +365,17 @@ const ACC = {
     return ACC.obtenerPersona({ id: d.personaId });
   },
   async grupos(){
-    const { data, error } = await sb.from('grupos').select('*').order('nombre');
+    const nuevo = alDia();
+    const [{ data, error }, nom, mi] = await Promise.all([sb.from('grupos').select('*').order('nombre'), nuevo ? rpc('grupos_nombres').then(mapaDe) : null, nuevo ? q(sb.from('grupo_miembros').select('grupo_id').is('hasta', null)) : null]);
     if (error) throw faltaSQL(error);
-    if (alDia()) {
-      const [nom, mi] = await Promise.all([rpc('grupos_nombres').then(mapaDe), q(sb.from('grupo_miembros').select('grupo_id').is('hasta', null))]), igs = mapaDe(CFG.iglesias), cuenta = {};
+    if (nuevo) {
+      const igs = mapaDe(CFG.iglesias), cuenta = {};
       mi.forEach(x => cuenta[x.grupo_id] = (cuenta[x.grupo_id] || 0) + 1);
       return camel(data).map(g => Object.assign(g, { iglesiaNombre: (igs[g.iglesiaId] || {}).nombre || '', miembros: cuenta[g.id] || 0,
         liderNombre: (nom[g.id] || {}).lider || '', colaboradorNombre: (nom[g.id] || {}).colaborador || '' })).sort((a, b) => b.activo - a.activo);
     }
-    const [per, mi] = await Promise.all([personasVisibles().then(mapaDe), q(sb.from('grupo_miembros').select('grupo_id').is('hasta', null))]), igs = mapaDe(CFG.iglesias), cuenta = {}, eq = {};
-    mi.forEach(x => cuenta[x.grupo_id] = (cuenta[x.grupo_id] || 0) + 1);
+    const [per, mg] = await Promise.all([personasVisibles().then(mapaDe), q(sb.from('grupo_miembros').select('grupo_id').is('hasta', null))]), igs = mapaDe(CFG.iglesias), cuenta = {}, eq = {};
+    mg.forEach(x => cuenta[x.grupo_id] = (cuenta[x.grupo_id] || 0) + 1);
     if (puedeYo('ADMIN', 'PASTOR', 'OBRERO_LOCAL')) await Promise.all([...new Set(data.map(g => g.iglesia_id))].map(async ig => { try { (await equipoDe(ig)).forEach(x => eq[x.id] = x.nombre); } catch(e){} }));
     return camel(data).map(g => Object.assign(g, { iglesiaNombre: (igs[g.iglesiaId] || {}).nombre || '', miembros: cuenta[g.id] || 0,
       liderNombre: g.liderId ? (g.liderId === YO.personaId ? YO.nombre : eq[g.liderId] || nombreDe(per[g.liderId]) || 'asignado') : '' })).sort((a, b) => b.activo - a.activo);
@@ -398,9 +402,9 @@ const ACC = {
   async eventos(d){
     let x = sb.from('eventos').select('*').limit(100);
     x = d.pasados ? x.lt('fecha', hoy()).order('fecha', { ascending: false }) : x.gte('fecha', hoy()).order('fecha').order('hora', { nullsFirst: true });
-    const { data, error } = await x;
+    const [{ data, error }, ip] = await Promise.all([x, rpc('iglesias_publicas')]);
     if (error) throw faltaSQL(error);
-    const igs = mapaDe(await rpc('iglesias_publicas'));
+    const igs = mapaDe(ip);
     return camel(data).map(e => Object.assign(e, {
       iglesiaNombre: e.iglesiaId ? (igs[e.iglesiaId] || {}).nombre || '' : 'Toda la red',
       editable: puedeYo('GESTIONA') || (YO.rol === 'PASTOR' && e.iglesiaId === YO.iglesiaId)
@@ -451,7 +455,7 @@ const ACC = {
   async lideresRed(){ return YO && alDia() ? camel(await rpc('lideres_red')) : []; },
   async guardarHistorial(d){ exigir('GESTIONA'); await q(sb.from('historiales').upsert({ persona_id: d.personaId || YO.personaId, texto: txt(d.texto), actualizado: new Date().toISOString() })); return true; },
   // Perfil ampliado del pastor
-  async perfilPastor(d){ return camel(await q(sb.from('pastores_datos').select('*').eq('persona_id', d.personaId || YO.personaId).maybeSingle())); },
+  async perfilPastor(d){ return !(d.personaId || YO.personaId) ? null : camel(await q(sb.from('pastores_datos').select('*').eq('persona_id', d.personaId || YO.personaId).maybeSingle())); },
   async guardarPerfilPastor(d){
     await q(sb.from('pastores_datos').upsert({ persona_id: YO.personaId, profesion: txt(d.profesion), conyuge: txt(d.conyuge), hijos: txt(d.hijos), enfermedad: txt(d.enfermedad), actualizado: new Date().toISOString() }));
     return true;
@@ -515,15 +519,17 @@ const ACC = {
     return ps.map(p => ({ id: p.id, nombre: nombreDe(p) })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   },
   async obtenerPersona(d){
-    const todas = await personasVisibles(), m = mapas(todas), p = m.per[d.id];
-    if (!p) throw new Error('No tienes acceso a esta persona');
-    const [avances, asistencias, hitos, seguimientos, pase] = await Promise.all([
+    // La persona se pide siempre: la lista de la red puede tener un minuto y aquí se decide con lo que se ve
+    const [todas, fresca, avances, asistencias, hitos, seguimientos, pase] = await Promise.all([
+      personasVisibles(), q(sb.from('personas').select('*').eq('id', d.id).maybeSingle()),
       todos('avances', '*', x => x.eq('persona_id', d.id)),
       q(sb.from('asistencias').select('*').eq('persona_id', d.id).order('fecha', { ascending: false }).limit(200)).then(camel),
       todos('hitos_persona', '*', x => x.eq('persona_id', d.id)),
       sb.from('seguimientos').select('*').eq('persona_id', d.id).order('creado', { ascending: false }).limit(50).then(r => camel(r.data || [])),
       sb.from('pases').select('*').eq('persona_id', d.id).eq('estado', 'pendiente').maybeSingle().then(r => camel(r.data || null))
     ]);
+    if (!fresca) throw new Error('No tienes acceso a esta persona');
+    const m = mapas(todas), p = camel(fresca);
     const d90 = hace(90), a90 = asistencias.filter(a => a.fecha >= d90);
     return {
       edita: editable(Object.assign({}, p, { pilarRutaId: p.pilarId })), consolida: consolida(p), seguimientos, pase,
@@ -627,20 +633,20 @@ const ACC = {
   /* ----- estadísticas ----- */
   async estadisticas(d){
     // Obispo, coordinadores y pilares de red reciben los números sin nombres
-    const red = alDia() && YO.rol !== 'ADMIN' && puedeYo('DIRECCION', 'OBRERO_RED') ? await rpc('estadisticas_base') : null;
-    const todas = red ? red.personas : await personasVisibles();
+    const red = alDia() && YO.rol !== 'ADMIN' && puedeYo('DIRECCION', 'OBRERO_RED');
+    const d30 = hace(30), d60 = hace(60), d90 = hace(90), mesAct = hoy().slice(0, 7);
+    const [todas, avAll, asAll, hpAll] = red ? await rpc('estadisticas_base').then(r => [r.personas, r.avances, r.asistencias.filter(a => a.fecha >= d60), r.hitos]) : await Promise.all([
+      personasVisibles(),
+      todos('avances', 'id,persona_id,etapa_id,estado,fecha_inicio,fecha_fin'),
+      todos('asistencias', 'id,persona_id,fecha,presente', x => x.gte('fecha', d60)),
+      todos('hitos_persona', 'id,persona_id,hito_id,fecha')
+    ]);
     // Quienes se registraron y nadie ha atendido aún no cuentan en las estadísticas
     let ps = red ? todas : sinMiPersona(todas).filter(p => p.atendida !== false && p.enRuta !== false && p.iglesiaId);
     const iglMap = mapaDe(CFG.iglesias);
     if (d.zonaId) ps = ps.filter(p => (iglMap[p.iglesiaId] || {}).zonaId === d.zonaId);
     if (d.iglesiaId) ps = ps.filter(p => p.iglesiaId === d.iglesiaId);
     const ids = new Set(ps.map(p => p.id));
-    const d30 = hace(30), d60 = hace(60), d90 = hace(90), mesAct = hoy().slice(0, 7);
-    const [avAll, asAll, hpAll] = red ? [red.avances, red.asistencias.filter(a => a.fecha >= d60), red.hitos] : await Promise.all([
-      todos('avances', 'id,persona_id,etapa_id,estado,fecha_inicio,fecha_fin'),
-      todos('asistencias', 'id,persona_id,fecha,presente', x => x.gte('fecha', d60)),
-      todos('hitos_persona', 'id,persona_id,hito_id,fecha')
-    ]);
     const avs = avAll.filter(a => ids.has(a.personaId)), asis = asAll.filter(a => ids.has(a.personaId)), hp = hpAll.filter(h => ids.has(h.personaId));
     const activos = ps.filter(p => p.estado !== 'Inactivo');
     const R = ruta(), idx = {}; R.forEach((e, i) => idx[e.id] = i);
@@ -736,15 +742,14 @@ const ACC = {
 // Cuentas que la base deja ver a quien pregunta, con sus cargos
 async function cuentas(){
   exigir('ADMIN', 'PASTOR', 'DIRECCION');
-  const us = await todos('usuarios');
-  const m = mapas(await personasVisibles()), porU = {};
-  try { (await todos('cargos')).forEach(c => (porU[c.usuarioId] = porU[c.usuarioId] || []).push(c)); } catch(e){}
+  const dir = puedeYo('DIRECCION');
+  const [us, per, cs, gs] = await Promise.all([todos('usuarios'), personasBreves(), todos('cargos').catch(() => []),
+    !alDia() ? [] : dir ? rpc('equipo_red') : q(sb.from('grupos').select('lider_id,colaborador_id').eq('activo', true))]);
+  const m = mapas(per), porU = {};
+  cs.forEach(c => (porU[c.usuarioId] = porU[c.usuarioId] || []).push(c));
   // Quién dirige un grupo o colabora en uno
   const lidera = new Set(), colabora = new Set();
-  if (alDia()) {
-    if (puedeYo('DIRECCION')) (await rpc('equipo_red')).forEach(x => { if (x.cargo === 'LIDER_GRUPO') lidera.add(x.persona_id); if (x.cargo === 'COLAB_GRUPO') colabora.add(x.persona_id); });
-    else (await q(sb.from('grupos').select('lider_id,colaborador_id').eq('activo', true))).forEach(g => { lidera.add(g.lider_id); colabora.add(g.colaborador_id); });
-  }
+  gs.forEach(x => { if (!dir){ lidera.add(x.lider_id); colabora.add(x.colaborador_id); } else if (x.cargo === 'LIDER_GRUPO') lidera.add(x.persona_id); else if (x.cargo === 'COLAB_GRUPO') colabora.add(x.persona_id); });
   return us.map(x => Object.assign(publico(x), { cargos: porU[x.id] || [], principal: x.principal === true,
     activo: x.activo === true, ultimoAcceso: x.ultimoAcceso, pideEquipo: x.pideEquipo || '', pideEquipoEn: x.pideEquipoEn,
     sexo: (m.per[x.personaId] || {}).sexo || '', telefono: (m.per[x.personaId] || {}).telefono || '',

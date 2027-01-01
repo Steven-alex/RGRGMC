@@ -11,16 +11,24 @@
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="icono-192.png">
 <link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://nqcglqzwraykctdqktvo.supabase.co" crossorigin>
 <link rel="preload" href="lib/manrope-6.0.0.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
-<script src="lib/supabase-2.121.0.js"></script>
-<script src="lib/chart-4.4.1.js"></script>
+<script defer src="lib/supabase-2.121.0.js"></script>
+<script defer src="config.js"></script>
+<script defer src="datos.js"></script>
+<script defer src="app.js"></script>
+<script defer src="contenido.js"></script>
+<script defer src="equipo.js"></script>
+<script defer src="carnet.js"></script>
+<script defer src="estructura.js"></script>
+<script defer src="miembros.js"></script>
 </head>
 <body>
 <div id="barra"></div>
 
 <!-- ================= LOGIN ================= -->
-<div id="login" class="oculto">
+<div id="login">
   <div class="login-caja">
     <span class="lg-anillo"><img class="login-logo" src="logo.png" alt="Red Global Restauración"></span>
     <h1>Red Global Restauración</h1>
@@ -74,7 +82,7 @@
       <button class="btn pri" style="width:100%;padding:11px">Cambiar clave y entrar</button>
       <p class="lg-otro"><button type="button" class="enlace" onclick="verForm('fOlvido')">Pedir otro código</button></p>
     </form>
-    <button type="button" class="btn lg-conoce" onclick="verConocenos(this)">Conoce la red</button>
+    <button type="button" class="btn lg-conoce oculto" onclick="verConocenos(this)">Conoce la red</button>
     <button type="button" id="btnInstalar" class="btn oculto" onclick="instalarApp()">Instalar la app en este teléfono</button>
   </div>
 </div>
@@ -102,13 +110,5 @@
 </div>
 <div id="toast"></div>
 
-<script src="config.js"></script>
-<script src="datos.js"></script>
-<script src="app.js"></script>
-<script src="contenido.js"></script>
-<script src="equipo.js"></script>
-<script src="carnet.js"></script>
-<script src="estructura.js"></script>
-<script src="miembros.js"></script>
 </body>
 </html>

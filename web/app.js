@@ -9,16 +9,44 @@ const ROLES_ASIGNAR = ['MIEMBRO','PASTOR','ADMIN'];
 const TIPOS_ASIS = ['Clase de discipulado','Célula','Culto','Reunión de líderes','Otro'];
 const $ = s => document.querySelector(s);
 
+// Lo que se acaba de ver abre al instante: se recuerda un minuto. Cualquier cambio, propio o que llegue en un aviso, lo borra
+const RECUERDA = ['estadisticas','listarNuevos','grupos','estructura','red','listarUsuarios','devocionales','eventos','miFicha','perfilPastor','iglesiasPublicas','infoRed','lideresRed'];
+const SOLO_LEE = ['listarPersonas','opcionesPersonas','obtenerPersona','grupoDetalle','equipo','asistenciaDelDia','bitacora','versionBase','hayUsuarios','funcionAlDia'];
+// Escriben, pero no cambian la ficha de nadie: la lista de personas sigue sirviendo
+const SIN_FICHAS = ['guardarSeguimiento','guardarReunion','registrarAsistencia','guardarHitoPersona','eliminarHitoPersona','guardarEvento','eliminarEvento','guardarDevocional','eliminarDevocional','guardarInfo','guardarPrograma'];
+let MEMORIA = {};
+function olvidar(soloPantallas){ MEMORIA = {}; if (soloPantallas !== true){ _equipo = {}; invalidar(); } }
+
+// Cada pantalla que se abre es un turno nuevo
+const turnoNuevo = () => { S.turno = (S.turno || 0) + 1; };
+// Sin internet no hace falta esperar los reintentos: se dice de una vez
+const corte = () => new Promise((_, mal) => setTimeout(() => navigator.onLine === false && mal(new Error(SIN_RED)), 1500));
+// Cuando vuelve la señal, lo que no se pudo cargar se carga solo
+window.addEventListener('online', () => { if (S.u && $('#vista .falla')) ir(S.vista, S.arg); else if (!S.u && $('#login .falla')) location.reload(); });
+
 async function api(accion, datos){
+  const k = RECUERDA.includes(accion) ? accion + JSON.stringify(datos || {}) : '', lee = k || SOLO_LEE.includes(accion), turno = S.turno;
+  // Si mientras cargaba se abrió otra pantalla, esta respuesta ya no hace falta: ni se pinta encima ni da error
+  const llega = r => !lee || S.turno === turno ? r : new Promise(() => {});
+  const m = k && MEMORIA[k], entra = accion === 'login' || accion === 'sesion';
+  if (m && Date.now() - m.t < 60000 && m.r) return JSON.parse(m.r);
+  if (entra) olvidar();
   $('#barra').classList.add('ver');
   try {
     const fn = ACC[accion];
     if (!fn) throw new Error('Acción no válida: ' + accion);
-    return await fn(datos || {});
+    const e = k ? MEMORIA[k] = { t: Date.now() } : null, r = await (lee || entra ? Promise.race([fn(datos || {}), corte()]) : fn(datos || {}));
+    if (e) e.r = JSON.stringify(r === undefined ? null : r);
+    return llega(r);
   } catch(e){
-    if (e && e.message === 'SESION' && accion !== 'sesion'){ salir(true); throw new Error('Tu sesión expiró, vuelve a entrar'); }
+    if (e && e.message === 'SESION' && accion !== 'sesion'){
+      const x = new Error('Tu sesión expiró, vuelve a entrar');
+      if (S.u && lee) err(x); // quien guardaba algo ya recibe este mismo mensaje
+      salir(true); throw x;
+    }
+    if (S.turno !== turno && lee) return llega();
     throw e;
-  } finally { $('#barra').classList.remove('ver'); }
+  } finally { $('#barra').classList.remove('ver'); if (!lee && !entra) olvidar(SIN_FICHAS.includes(accion)); }
 }
 
 /* ---------- utilidades ---------- */
@@ -74,7 +102,7 @@ async function iniciar(){
   catch(e){ mostrarLogin(); }
 }
 async function mostrarLogin(){
-  $('#app').classList.add('oculto'); $('#login').classList.remove('oculto');
+  $('#app').classList.add('oculto'); $('#login').classList.remove('oculto'); $('.lg-conoce').classList.remove('oculto');
   try {
     const hay = await api('hayUsuarios');
     $('#fLogin').classList.toggle('oculto', !hay); ['fReg','fOlvido','fNueva'].forEach(f => $('#'+f).classList.add('oculto'));
@@ -82,7 +110,7 @@ async function mostrarLogin(){
     $('#lgCargando').classList.add('oculto');
     api('versionBase').then(v => $('#rEquipo').classList.toggle('oculto', v < 8)).catch(() => {});
   } catch(e){
-    $('#lgCargando').classList.add('quieto');
+    $('#lgCargando').classList.add('quieto', 'falla');
     $('#lgCargando').innerHTML = (/^Sin conexión/.test(e.message) ? '' : 'No se pudo conectar con la base de datos: ') + esc(e.message) + '<button class="btn" style="width:100%;margin-top:14px" onclick="location.reload()">Intentar de nuevo</button>';
   }
 }
@@ -106,10 +134,17 @@ async function crearPrimerAdmin(ev){
 function entrar(d, vista){
   // El cierre por inactividad protege a quienes ven datos de otros; un miembro solo ve los suyos
   S.u = d.usuario; S.cfg = d.config;
+  if (S.de !== S.u.id) estrenar();
   try { soloMiembro() ? localStorage.removeItem('rgr_actividad') : localStorage.setItem('rgr_actividad', Date.now()); } catch(e){}
   $('#login').classList.add('oculto'); $('#app').classList.remove('oculto');
   pintarYo(); iniciarAvisos();
   ir(S.u.debeCambiar ? 'cuenta' : vista || inicioDe());
+}
+// Si en este teléfono entra otra cuenta, no hereda los filtros de la anterior
+function estrenar(){
+  Object.assign(S, { de:S.u.id, filtros:{ estado:'Activo' }, ficha:null, fichaTab:'ruta' });
+  F_DASH = {}; F_BIT = { tabla:'', operacion:'' }; F_USU = ''; EV_PASADOS = false;
+  ASIS = { fecha:'', tipo:TIPOS_ASIS[0], iglesiaId:'', etapaId:'', datos:null };
 }
 function pintarYo(){
   $('#yoNombre').textContent = S.u.nombre;
@@ -120,11 +155,11 @@ function pintarYo(){
 }
 const inicioDe = () => ['dashboard','personas','grupos'].find(v => puede(...MENU.find(m => m.id === v).roles)) || 'eventos';
 async function salir(silencioso){
-  S.u = null;
+  S.u = null; turnoNuevo();
   // Al cerrar sesión a propósito este equipo deja de recibir avisos; si se cerró sola, los sigue recibiendo
   if (!silencioso) await soltarPush();
   api('logout').catch(()=>{});
-  destruirGraficos(); mostrarLogin();
+  destruirGraficos(); cerrarModal(); $('#vista').innerHTML = ''; mostrarLogin();
 }
 
 /* =========================================================
@@ -185,20 +220,24 @@ function armarNavMovil(){
 function menuMovil(abrir){ $('#menu').classList.toggle('abierto', abrir); $('#velo').classList.toggle('ver', abrir); }
 function ir(v, arg){
   if (S.u.debeCambiar && v !== 'cuenta'){ toast('Primero cambia tu clave'); v = 'cuenta'; }
-  S.vista = v; menuMovil(false); destruirGraficos();
+  if (v === S.vista && arg === undefined) olvidar(); // tocar otra vez la misma opción trae lo más nuevo
+  S.vista = v; S.arg = arg; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
   $('#topAcc').innerHTML = ''; $('#vista').classList.add('entra');
   const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet, devocional:vDevocional, conocenos:vConocenos, grupos:vGrupos, equipo:vEquipo, red:vRed, ruta:vRuta }[v];
   r(arg);
   window.scrollTo(0,0);
 }
-function titulo(t){ $('#titulo').textContent = t; }
+function titulo(t){ turnoNuevo(); $('#titulo').textContent = t; }
 function cargando(){ $('#vista').innerHTML = '<div class="vacio carga" role="status">Cargando…</div>'; }
 
 /* =========================================================
    ESTADÍSTICAS
    ========================================================= */
 function destruirGraficos(){ S.charts.forEach(c => c.destroy()); S.charts = []; }
+// Los gráficos pesan: solo se bajan cuando alguien abre Estadísticas
+let _graf = null;
+const traerGraficos = () => _graf = _graf || new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'lib/chart-4.4.1.js'; s.onload = ok; s.onerror = () => { _graf = null; mal(new Error('No se pudo cargar la librería de gráficos')); }; document.head.append(s); });
 function grafico(id, cfg){ const el=document.getElementById(id); if(!el || !window.Chart) return; S.charts.push(new Chart(el, cfg)); }
 
 function filtrosRed(prefijo, f, onchange, red){
@@ -222,7 +261,8 @@ async function vDashboard(){
   titulo('Estadísticas');
   const filt = filtrosRed('ds', F_DASH, 'cambiarDash()', puede('ADMIN','DIRECCION','OBRERO_RED'));
   $('#vista').innerHTML = (esRol('ADMIN') && S.u.base < 8 ? `<div class="aviso card-cab"><span>Falta un paso para activar los perfiles nuevos: actualizar la base de datos.</span><button class="btn sm" onclick="ir('equipo')">Ver cómo</button></div>` : '') + (filt ? `<div class="filtros plegable">${filt}</div>` : '') + '<div id="dashCont"><div class="vacio carga" role="status">Cargando…</div></div>';
-  try { pintarDash(await api('estadisticas', F_DASH)); } catch(e){ err(e); $('#dashCont').innerHTML='<div class="vacio">No se pudieron cargar las estadísticas</div>'; }
+  traerGraficos().catch(() => {});
+  try { pintarDash(await api('estadisticas', F_DASH)); } catch(e){ fallaVista(e, '#dashCont'); }
 }
 function cambiarDash(){ F_DASH = leerFiltrosRed('ds'); vDashboard(); }
 
@@ -259,7 +299,10 @@ function pintarDash(d){
       : '<div class="vacio">Nadie en riesgo 🙌</div>') + '</div>';
   $('#dashCont').innerHTML = h;
 
-  if (!window.Chart){ toast('No se pudo cargar la librería de gráficos', 'err'); return; }
+  const turno = S.dash = {};
+  traerGraficos().then(() => { if (S.dash === turno && $('#gCrec')) dibujarDash(d); }).catch(err);
+}
+function dibujarDash(d){
   const cd = Chart.defaults;
   cd.font.family = 'Manrope,system-ui,sans-serif'; cd.font.size = 13; cd.color = '#475569'; cd.borderColor = 'rgba(15,23,42,.07)';
   cd.elements.bar.borderRadius = 7; cd.datasets.bar.maxBarThickness = 30; cd.elements.line.borderWidth = 3; cd.elements.arc.borderWidth = 3; cd.elements.arc.borderRadius = 7; cd.datasets.doughnut.cutout = '66%';
@@ -306,7 +349,7 @@ async function vPersonas(){
   const f = S.filtros;
   $('#vista').innerHTML = `
     <div class="filtros plegable">
-      ${campo('Buscar', `<input id="fpTexto" placeholder="Nombre, cédula o teléfono" value="${esc(f.texto||'')}" oninput="clearTimeout(tBusca);tBusca=setTimeout(aplicarFiltros,450)">`)}
+      ${campo('Buscar', `<input id="fpTexto" placeholder="Nombre, cédula o teléfono" value="${esc(f.texto||'')}" oninput="clearTimeout(tBusca);tBusca=setTimeout(aplicarFiltros,250)">`)}
       ${filtrosRed('fp', f, 'aplicarFiltros()', esRol('ADMIN'))}
       ${campo('Pilar', `<select id="fpPilar" onchange="aplicarFiltros()">${opts(pilaresAct(), f.pilarId, 'Todos')}</select>`)}
       ${campo('Etapa actual', `<select id="fpEtapa" onchange="aplicarFiltros()"><option value="">Todas</option><option value="__sin" ${f.sinIniciar?'selected':''}>Sin iniciar</option>${optsEtapas(f.etapaId)}</select>`)}
@@ -331,7 +374,7 @@ async function cargarPersonas(){
     $('#listaP').innerHTML = ps.length ? `<div class="mu" style="padding:12px 14px">${ps.length} persona(s)</div><div class="tabla" style="border:0;border-top:1px solid var(--bd);border-radius:0"><table><thead><tr><th>Nombre</th>${multi?'<th>Iglesia</th>':''}<th>Etapa actual</th><th>Estatus</th><th>La acompaña</th><th>Teléfono</th><th>Estado</th></tr></thead><tbody>` +
       ps.map(p => `<tr class="clic" onclick="ir('ficha','${p.id}')"><td><b>${esc(p.nombreCompleto)}</b>${p.cedula?`<div class="mu" style="font-size:12px">${esc(p.cedula)}</div>`:''}</td>${multi?`<td>${esc(p.iglesiaNombre)}</td>`:''}<td>${badgeEtapa(p)}</td><td>${badgePerfil(p)}</td><td>${esc(p.discipuladorNombre)||'<span class="mu">—</span>'}</td><td>${esc(p.telefono)||'—'}</td><td>${p.estado==='Inactivo'?'<span class="badge">Inactivo</span>':'<span class="badge" style="background:#dcfce7;color:#166534">Activo</span>'}</td></tr>`).join('') +
       '</tbody></table></div>' : '<div class="vacio">No hay discípulos con estos filtros</div>';
-  } catch(e){ err(e); }
+  } catch(e){ fallaVista(e, '#listaP'); }
 }
 
 /* ---------- formulario persona ---------- */
@@ -386,10 +429,11 @@ async function guardarPersona(btn, id){
    FICHA DEL DISCÍPULO
    ========================================================= */
 async function vFicha(id){
+  if (S.vista !== 'ficha') return;
   titulo('Ficha del discípulo');
   $('#topAcc').innerHTML = `<button class="btn" onclick="ir('personas')">← Volver</button>`;
   if (!S.ficha || S.ficha.persona.id !== id){ cargando(); S.fichaTab = 'ruta'; }
-  try { S.ficha = await api('obtenerPersona', { id }); pintarFicha(); } catch(e){ err(e); $('#vista').innerHTML='<div class="vacio">No se pudo abrir la ficha</div>'; }
+  try { S.ficha = await api('obtenerPersona', { id }); pintarFicha(); } catch(e){ fallaVista(e); }
 }
 function pintarFicha(){
   const F = S.ficha, p = F.persona;
@@ -541,7 +585,7 @@ async function cargarAsis(){
   const ig = $('#asIg');
   ASIS.iglesiaId = ig ? ig.value : (S.u.iglesiaId||''); ASIS.fecha = $('#asFecha').value; ASIS.tipo = $('#asTipo').value; ASIS.etapaId = $('#asEtapa').value;
   if (ig && !ASIS.iglesiaId) return toast('Selecciona la iglesia','err');
-  $('#asLista').innerHTML = '<div class="vacio carga" role="status">Cargando…</div>';
+  turnoNuevo(); $('#asLista').innerHTML = '<div class="vacio carga" role="status">Cargando…</div>';
   try {
     const d = await api('asistenciaDelDia', { iglesiaId:ASIS.iglesiaId, fecha:ASIS.fecha, tipo:ASIS.tipo, etapaId:ASIS.etapaId });
     ASIS.datos = d;
@@ -554,7 +598,7 @@ async function cargarAsis(){
       ${d.personas.map(p => `<label class="asis-fila"><input type="checkbox" data-id="${p.id}" ${d.marcas[p.id]===true?'checked':''} onchange="contarAsis()"><div style="flex:1"><b>${esc(p.nombreCompleto)}</b><div class="mu" style="font-size:12px">${esc(p.discipuladorNombre ? 'La acompaña '+p.discipuladorNombre : '')}</div></div>${badgeEtapa(p)}</label>`).join('')}
     </div>` : '<div class="card vacio">No hay discípulos activos para esta selección</div>';
     contarAsis();
-  } catch(e){ err(e); $('#asLista').innerHTML=''; }
+  } catch(e){ fallaVista(e, '#asLista'); }
 }
 function marcarTodos(v){ document.querySelectorAll('#asLista input[type=checkbox]').forEach(c => c.checked = v); contarAsis(); }
 function contarAsis(){ const c=document.querySelectorAll('#asLista input[type=checkbox]'), m=[...c].filter(x=>x.checked).length; const el=$('#asCont'); if(el) el.textContent = m+' de '+c.length+' presentes'; }
@@ -567,6 +611,7 @@ async function guardarAsis(btn){
    ZONAS E IGLESIAS (admin)
    ========================================================= */
 function vIglesias(){
+  if (S.vista !== 'iglesias') return;
   titulo('Iglesias y zonas');
   const zonas = S.cfg.zonas.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre,'es'));
   const igs = S.cfg.iglesias.slice().sort((a,b)=>String(a.nombre).localeCompare(b.nombre,'es'));
@@ -607,6 +652,7 @@ async function guardarCfg(btn, accion, formId, id, repintar){
    ========================================================= */
 let USUARIOS = [], F_USU = '';
 async function vUsuarios(){
+  if (S.vista !== 'usuarios') return;
   titulo('Cuentas y accesos');
   if (esRol('ADMIN','PASTOR')) $('#topAcc').innerHTML = `<button class="btn pri" onclick="formUsuario()">+ Nueva cuenta</button>`;
   cargando();
@@ -671,6 +717,7 @@ async function guardarUsuario(btn, id){
    CONFIGURACIÓN DE LA RUTA (administrador, obispo y coordinadores)
    ========================================================= */
 function vConfig(){
+  if (S.vista !== 'config') return;
   titulo('Acomodar la ruta');
   const pils = S.cfg.pilares.slice().sort(porOrden);
   const perfiles = S.cfg.perfiles.slice().sort(porOrden);
@@ -770,6 +817,7 @@ new MutationObserver(() => { cancelAnimationFrame(_adaptar); _adaptar = requestA
 const TABLA_TXT = { personas:'Discípulo', usuarios:'Usuario', iglesias:'Iglesia', zonas:'Zona', pilares:'Pilar', etapas:'Etapa', perfiles:'Perfil', hitos:'Hito', avances:'Avance', hitos_persona:'Hito de discípulo', asistencias:'Asistencia', eventos:'Evento', devocionales:'Devocional', programas:'Programa', red_info:'Conócenos', cargos:'Cargo', grupos:'Grupo', grupo_miembros:'Persona en un grupo', pases:'Paso de pilar', historiales:'Historial' };
 let F_BIT = { tabla:'', operacion:'' };
 async function vSeguridad(){
+  if (S.vista !== 'seguridad') return;
   titulo('Seguridad');
   $('#vista').innerHTML = `
     <div class="card"><div class="card-cab"><h3>Respaldo de los datos</h3><button class="btn pri" onclick="descargarRespaldo(this)">Descargar respaldo</button></div>
