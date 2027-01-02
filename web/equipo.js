@@ -109,7 +109,7 @@ function formInvitado(){
 }
 async function guardarInvitado(btn){ const d = leerForm('fInv'); d.grupoId = G.id; await conBoton(btn, async () => { await api('agregarInvitado', d); cerrarModal(); toast('Invitado agregado', 'ok'); vGrupo(G.id); }); }
 async function aceptoInvitado(id){
-  if (!confirm('¿Aceptó ser parte? Entrará a la ruta y avisaremos para que le asignen un consolidador.')) return;
+  if (!confirm('¿Aceptó ser parte? Sale de este grupo y pasa a Visitantes, para que lo reciban en la iglesia.')) return;
   try { await api('invitadoAcepta', { id }); toast('¡Entró a la ruta!', 'ok'); vGrupo(G.id); } catch(e){ err(e); }
 }
 async function sacarDeGrupo(id){ if (!confirm('¿Quitar a esta persona del grupo? Su historial se conserva.')) return; try { await api('quitarDeGrupo', { grupoId:G.id, personaId:id }); vGrupo(G.id); } catch(e){ err(e); } }

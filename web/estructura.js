@@ -27,9 +27,10 @@ async function vEquipo(ig){
   try {
     EQ = await api('estructura'); EQ.estado.funcion = FUNCION !== false;
     if (S.vista !== 'equipo') return;
-    // Sin la base al día no se puede asignar nada: primero se muestra solo ese paso
-    if (S.u.base < 8 && !(EQ.estado.base && esRol('ADMIN'))) { if (FUNCION === null && esRol('ADMIN')) revisarFuncion(ig); return void ($('#vista').innerHTML = `<div class="angosto">${esRol('ADMIN') ? htmlEstado() : '<div class="card vacio">El administrador está actualizando la app. Vuelve en un rato.</div>'}</div>`); }
-    if (S.u.base < 8) return entrar(await api('sesion'), 'equipo');
+    // Acaba de actualizar la base: se entra otra vez para usar lo nuevo
+    if (S.u.base < BASE && EQ.estado.base) return entrar(await api('sesion'), 'equipo');
+    // Sin el orden nuevo no se puede asignar nada: primero se muestra solo ese paso
+    if (S.u.base < 8) { if (FUNCION === null && esRol('ADMIN')) revisarFuncion(ig); return void ($('#vista').innerHTML = `<div class="angosto">${esRol('ADMIN') ? htmlEstado() : '<div class="card vacio">El administrador está actualizando la app. Vuelve en un rato.</div>'}</div>`); }
     const mia = esRol('ADMIN') ? ig : S.u.iglesiaId;
     if (mia){ if (esRol('ADMIN')) $('#topAcc').innerHTML = `<button class="btn" onclick="ir('equipo', '')">← Toda la red</button>`; pintarIglesia(mia); }
     else pintarRed();
@@ -54,12 +55,12 @@ const bloque = (n, tit, nota, html, acc) => `<section class="card eq-bl"><div cl
 
 /* ---------- qué falta para que la app funcione completa ---------- */
 function htmlEstado(){
-  const e = EQ.estado; if (!e || (e.base && e.funcion)) return '';
+  const e = EQ.estado; if (!e || !esRol('ADMIN') || (e.base && e.funcion)) return '';
   const abrir = donde => `<a class="btn" href="https://supabase.com/dashboard/project/${esc(new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0])}/${donde}" target="_blank" rel="noopener">Abrir Supabase</a>`;
   // Se bajan ya: el navegador solo deja copiar en el instante en que se toca el botón
   if (!e.base) bajarCodigo('actualizar.sql').catch(() => {});
   if (!e.funcion) bajarCodigo('functions/admin-usuarios/index.ts').catch(() => {});
-  return `<section class="card eq-falta"><h3>Falta actualizar Supabase</h3><p>Se hace una sola vez y no borra tus datos. Hasta que lo hagas, los perfiles nuevos no funcionan.</p>
+  return `<section class="card eq-falta"><h3>Falta actualizar Supabase</h3><p>Se hace una sola vez y no borra tus datos. Hasta que lo hagas, lo más nuevo de la app no funciona.</p>
     ${e.base ? '' : `<ol class="pasos act"><li><span>Copia el código.</span><button class="btn pri" onclick="copiarCodigo('actualizar.sql')">Copiar código</button></li>
       <li><span>Abre el editor de Supabase. Llegas directo a una consulta nueva.</span>${abrir('sql/new')}</li>
       <li><span>Pega el código ahí y toca <b>Run</b>. Si aparece una advertencia, confirma: el código reemplaza reglas de permisos, no borra datos.</span></li>
@@ -143,10 +144,10 @@ function pintarIglesia(ig){
   $('#vista').innerHTML = `<div class="angosto">${htmlEstado()}
     <section class="card eq-sig"><div><span>${listos} de ${p.length} puestos llenos</span><b>${listos === p.length ? 'El equipo está completo' : 'Sigue: ' + esc(p.find(x => !x.listo).nombre)}</b><p>Llénalos de arriba hacia abajo. Cada persona necesita su cuenta y haber elegido esta iglesia.</p></div><button class="btn sm" onclick="invitar('${ig}')">Invitar por WhatsApp</button></section>
     ${bloque(1, 'Pastor y pastora', 'Ven todo lo de su iglesia y nombran a su equipo.' + (admin ? '' : ' Los asigna el administrador.'), pastor('Pastor', 'Masculino') + pastor('Pastora', 'Femenino'))}
-    ${bloque(2, 'Pilares de la iglesia', 'Uno por pilar. Cuidan a todas las personas de la iglesia: reciben a los nuevos, les asignan consolidador y después su líder de grupo.', pilaresAct().filter(x => etapasDe(x.id).length || conCargo('OBRERO_LOCAL', x.id, ig).length)
+    ${bloque(2, 'Pilares de la iglesia', 'Uno por pilar. Cuidan a todas las personas de la iglesia: aceptan a los visitantes, les asignan consolidador y después su líder de grupo.', pilaresAct().filter(x => etapasDe(x.id).length || conCargo('OBRERO_LOCAL', x.id, ig).length)
         .map(x => puesto(esc(x.nombre), etapasDe(x.id).map(e => esc(e.nombre)).join(' → '), conCargo('OBRERO_LOCAL', x.id, ig), quita('OBRERO_LOCAL', x.id), `asignar('OBRERO_LOCAL','${x.id}','${ig}')`)
           + `<div class="pu-sub">${puesto('Colaborador', 'Ve lo mismo y pasa asistencia', conCargo('COLABORADOR', x.id, ig), quita('COLABORADOR', x.id), `asignar('COLABORADOR','${x.id}','${ig}')`, true, null, true)}</div>`).join(''))}
-    ${bloque(3, 'Consolidadores', '', puesto('Consolidador', 'Ve solo a quienes le asignan y marca ' + marcaTxt('CONSOLIDADOR'), conCargo('CONSOLIDADOR', '', ig), quita('CONSOLIDADOR'), `asignar('CONSOLIDADOR','','${ig}')`, true))}
+    ${bloque(3, 'Consolidadores', '', puesto('Consolidador', 'Acepta visitantes, ve solo a quienes acompaña y marca ' + marcaTxt('CONSOLIDADOR'), conCargo('CONSOLIDADOR', '', ig), quita('CONSOLIDADOR'), `asignar('CONSOLIDADOR','','${ig}')`, true))}
     ${bloque(4, 'Líderes de grupo', 'Ven solo su grupo y marcan ' + marcaTxt('LIDER') + '. El colaborador pasa la asistencia.', gs.length ? gs.map(g => `<button class="devo-fila" onclick="ir('grupos','${g.id}')"><b>${esc(g.nombre)}</b><span>${GRUPO_TXT[g.tipo]} · ${g.liderNombre ? 'Líder: ' + esc(g.liderNombre) : 'Sin líder'}${g.colaboradorNombre ? ' · Colaborador: ' + esc(g.colaboradorNombre) : ''}</span></button>`).join('') : '<div class="vacio">Crea un grupo y elige ahí a su líder.</div>', boton(gs.length ? 'Ir a Grupos' : 'Crear grupo', "ir('grupos')"))}</div>`;
 }
 // "Ganar y Mi primer paso", según lo que esté configurado en la ruta
@@ -177,7 +178,7 @@ function asignar(que, pieza, ig){
 const sinAcentos = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function pintarCandidatos(){
   const b = sinAcentos($('#asBus').value), l = _as.lista.filter(u => sinAcentos(u.nombre + ' ' + u.usuario).includes(b));
-  $('#asLista').innerHTML = l.slice(0, 40).map(u => `<button class="devo-fila" onclick="confirmarAsignar(this,'${u.id}')"><b>${esc(u.nombre)}</b><span>${[u.rol === 'MIEMBRO' ? '' : ROL_TXT[u.rol], ...textoCargos(u.cargos), u.iglesiaNombre || (u.rol === 'MIEMBRO' && !u.cargos.length ? 'Visitante' : '')].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('') || '<div class="vacio">Nadie con ese nombre</div>';
+  $('#asLista').innerHTML = l.slice(0, 40).map(u => `<button class="devo-fila" onclick="confirmarAsignar(this,'${u.id}')"><b>${esc(u.nombre)}</b><span>${[u.rol === 'MIEMBRO' ? '' : ROL_TXT[u.rol], ...textoCargos(u.cargos), u.iglesiaNombre, u.visitante ? 'Visitante' : ''].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('') || '<div class="vacio">Nadie con ese nombre</div>';
 }
 async function confirmarAsignar(btn, id){
   const u = EQ.usuarios.find(x => x.id === id), { que, pieza, ig, nombre } = _as;
@@ -199,7 +200,7 @@ async function quitarCargo(id, cargo, pilarId){
 }
 async function quitarRol(id){
   const u = EQ.usuarios.find(x => x.id === id), ig = u.rol === 'PASTOR' ? u.iglesiaId : undefined;
-  if (!u.personaId) return toast('Esta cuenta no tiene ficha. Cámbiala desde Cuentas y claves', 'err');
+  if (!u.personaId) return toast('Esta cuenta no tiene ficha. Cámbiala desde Cuentas y accesos', 'err');
   if (!confirm(`¿${u.nombre} deja de ser ${PUESTO_TXT[u.rol]}? Quedará como miembro.`)) return;
   try { await api('cambiarRol', { id, rol:'MIEMBRO' }); toast('Quedó como miembro'); vEquipo(ig); } catch(e){ err(e); }
 }

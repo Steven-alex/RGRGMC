@@ -5,13 +5,12 @@
    ========================================================= */
 const S = { u:null, cfg:null, vista:'', charts:[], filtros:{estado:'Activo'}, ficha:null, fichaTab:'ruta' };
 const ROL_TXT = { ADMIN:'Administrador', SUPERVISOR:'Supervisor de zona', PASTOR:'Pastor', LIDER:'Líder', MIEMBRO:'Miembro' };
-const ROLES_ASIGNAR = ['MIEMBRO','PASTOR','ADMIN'];
 const TIPOS_ASIS = ['Clase de discipulado','Célula','Culto','Reunión de líderes','Otro'];
 const $ = s => document.querySelector(s);
 
 // Lo que se acaba de ver abre al instante: se recuerda un minuto. Cualquier cambio, propio o que llegue en un aviso, lo borra
-const RECUERDA = ['estadisticas','listarNuevos','grupos','estructura','red','listarUsuarios','devocionales','eventos','miFicha','perfilPastor','iglesiasPublicas','infoRed','lideresRed'];
-const SOLO_LEE = ['listarPersonas','opcionesPersonas','obtenerPersona','grupoDetalle','equipo','asistenciaDelDia','bitacora','versionBase','hayUsuarios','funcionAlDia'];
+const RECUERDA = ['estadisticas','listarVisitantes','listarNuevos','grupos','estructura','red','listarUsuarios','devocionales','eventos','miFicha','perfilPastor','iglesiasPublicas','infoRed','lideresRed'];
+const SOLO_LEE = ['listarPersonas','opcionesPersonas','fichasIglesia','obtenerPersona','grupoDetalle','equipo','asistenciaDelDia','bitacora','versionBase','hayUsuarios','funcionAlDia'];
 // Escriben, pero no cambian la ficha de nadie: la lista de personas sigue sirviendo
 const SIN_FICHAS = ['guardarSeguimiento','guardarReunion','registrarAsistencia','guardarHitoPersona','eliminarHitoPersona','guardarEvento','eliminarEvento','guardarDevocional','eliminarDevocional','guardarInfo','guardarPrograma'];
 let MEMORIA = {};
@@ -69,11 +68,11 @@ function iglesiasAct(){ return S.cfg.iglesias.filter(act).sort((a,b)=>String(a.n
 function esRol(...r){ return r.includes(S.u.rol); }
 // Rol o cargo: ADMIN, PASTOR, OBRERO_RED (pilar de red), OBRERO_LOCAL (pilar de la iglesia), CONSOLIDADOR, LIDER_GRUPO…
 function puede(...c){ return c.some(x => S.u.caps.includes(x)); }
-// Lo que es cada quien, de mayor a menor. Quien no sirve en nada es miembro, o visitante si no ha elegido iglesia
+// Lo que es cada quien, de mayor a menor. Quien no sirve en nada es miembro, o visitante mientras su iglesia no lo acepta
 function misTitulos(){
-  const t = [...textoCargos((S.u.cargos || []).filter(c => ['OBISPO','COORDINADOR','OBRERO_RED'].includes(c.cargo))), ...(esRol('ADMIN','SUPERVISOR','PASTOR') ? [ROL_TXT[S.u.rol]] : []),
+  const t = [...textoCargos((S.u.cargos || []).filter(c => ['OBISPO','COORDINADOR','OBRERO_RED'].includes(c.cargo))), ...(esRol('ADMIN','SUPERVISOR','PASTOR') ? [esRol('PASTOR') && S.u.ella ? 'Pastora' : ROL_TXT[S.u.rol]] : []),
     ...textoCargos((S.u.cargos || []).filter(c => ['OBRERO_LOCAL','COLABORADOR','CONSOLIDADOR'].includes(c.cargo))), ...(S.u.grupos ? ['Líder de grupo'] : []), ...(S.u.colabora ? ['Colaborador de grupo'] : [])];
-  return t.length ? t : [S.u.iglesiaId ? 'Miembro' : 'Visitante'];
+  return t.length ? t : [(S.u.miembro ?? S.u.iglesiaId) ? 'Miembro' : 'Visitante'];
 }
 const soloMiembro = () => !S.u.caps.some(c => c !== 'MIEMBRO' && c !== 'DEVOCIONAL');
 function iniciales(n){ return String(n||'?').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase(); }
@@ -91,7 +90,7 @@ async function conBoton(btn, fn){ const t=btn.textContent; btn.disabled=true; bt
 function campo(label, html, ancho){ return `<div class="campo" ${ancho?`style="grid-column:1/-1"`:''}><label>${label}</label>${html}</div>`; }
 
 /* ---------- modal ---------- */
-function abrirModal(titulo, html){ $('#modalTitulo').textContent = titulo; $('#modalCuerpo').innerHTML = html; $('#modal').classList.remove('oculto'); const f=$('#modalCuerpo input, #modalCuerpo select'); if(f) setTimeout(()=>f.focus(),50); }
+function abrirModal(titulo, html){ $('#modalTitulo').textContent = titulo; $('#modalCuerpo').innerHTML = html; $('#modal').classList.remove('oculto'); const f=$('#modalCuerpo input, #modalCuerpo select'); if(f && !matchMedia('(pointer: coarse)').matches) setTimeout(()=>f.focus(),50); } // en el celular no: el teclado taparía la mitad del formulario
 function cerrarModal(){ $('#modal').classList.add('oculto'); $('#modalCuerpo').innerHTML=''; }
 
 /* =========================================================
@@ -153,7 +152,9 @@ function pintarYo(){
   $('#marcaSub').textContent = ig ? ig.nombre : z ? 'Zona '+z.nombre : 'Ruta de Discipulado';
   armarMenu(); armarNavMovil();
 }
-const inicioDe = () => ['dashboard','personas','grupos'].find(v => puede(...MENU.find(m => m.id === v).roles)) || 'eventos';
+// Quien todavía no tiene iglesia entra directo a la pregunta
+const sinIglesia = () => soloMiembro() && !S.u.iglesiaId && !S.u.pideEquipo;
+const inicioDe = () => sinIglesia() ? 'cuenta' : ['dashboard','personas','grupos'].find(v => puede(...MENU.find(m => m.id === v).roles)) || 'eventos';
 async function salir(silencioso){
   S.u = null; turnoNuevo();
   // Al cerrar sesión a propósito este equipo deja de recibir avisos; si se cerró sola, los sigue recibiendo
@@ -171,6 +172,7 @@ const ICO = {
   grafica: trazo('<path d="M4 20h16M7.5 16v-4M12 16V6M16.5 16V9.5"/>'),
   llega: trazo('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 19.5c.6-3.4 3.2-5.2 6.5-5.2s5.9 1.8 6.5 5.2M18.5 6.5v5M16 9h5"/>'),
   personas: trazo('<circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19c.5-3.3 3-5 6.2-5s5.7 1.7 6.2 5M15.6 5.4a3.3 3.3 0 0 1 0 6.2M17.7 14.3c2 .7 3.2 2.3 3.5 4.7"/>'),
+  bandeja: trazo('<path d="M4 13.3 6.4 6.6A2 2 0 0 1 8.3 5.3h7.4a2 2 0 0 1 1.9 1.3L20 13.3v3.9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.2z"/><path d="M4 13.3h4.4l1.3 2.4h4.6l1.3-2.4H20"/>'),
   casa: trazo('<path d="M3.8 11.3 12 4.5l8.2 6.8M6 9.7V19.5h12V9.7M10 19.5v-5h4v5"/>'),
   lista: trazo('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>'),
   equipo: trazo('<rect x="9" y="3.5" width="6" height="5" rx="1.7"/><rect x="3" y="15.5" width="6" height="5" rx="1.7"/><rect x="15" y="15.5" width="6" height="5" rx="1.7"/><path d="M12 8.5V12M6 15.5V12h12v3.5"/>'),
@@ -189,8 +191,9 @@ const ICO = {
 const TODOS = ['ADMIN','SUPERVISOR','PASTOR','LIDER','MIEMBRO'];
 const MENU = [
   { id:'dashboard', ico:ICO.grafica, txt:'Estadísticas', gr:'Discipulado', roles:['ADMIN','DIRECCION','OBRERO_RED','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
-  { id:'nuevos', ico:ICO.llega, txt:'Por atender', gr:'Discipulado', roles:['RECIBE'] },
+  { id:'visitantes', ico:ICO.llega, txt:'Visitantes', gr:'Discipulado', roles:['RECIBE'] },
   { id:'personas', ico:ICO.personas, txt:'Discípulos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','LIDER','OBRERO_LOCAL','COLABORADOR','CONSOLIDADOR'] },
+  { id:'nuevos', ico:ICO.bandeja, txt:'Por atender', gr:'Discipulado', roles:['ADMIN','PASTOR','OBRERO_LOCAL'] },
   { id:'grupos', ico:ICO.casa, txt:'Grupos', gr:'Discipulado', roles:['ADMIN','SUPERVISOR','PASTOR','OBRERO_LOCAL','COLABORADOR','LIDER_GRUPO','COLAB_GRUPO'] },
   { id:'asistencia', ico:ICO.lista, txt:'Asistencia', gr:'Discipulado', roles:['ADMIN','PASTOR','OBRERO_LOCAL','COLABORADOR'] },
   { id:'equipo', ico:ICO.equipo, txt:'Equipo', gr:'Organización', roles:['ADMIN','PASTOR'] },
@@ -213,7 +216,7 @@ function armarMenu(){
 }
 function armarNavMovil(){
   const corto = { dashboard:'Inicio', carnet:'Mi carnet' };
-  const items = soloMiembro() ? [['devocional',ICO.libro,'Devocional'],['eventos',ICO.calendario,'Eventos'],['carnet',ICO.carnet,'Mi carnet'],['cuenta',ICO.yo,'Mi perfil']] : ['dashboard','personas','nuevos','grupos','red','eventos','carnet','cuenta'].map(v => MENU.find(m => m.id === v)).filter(m => puede(...m.roles)).slice(0, 4).map(m => [m.id, m.ico, corto[m.id] || m.txt]);
+  const items = soloMiembro() ? [['devocional',ICO.libro,'Devocional'],['eventos',ICO.calendario,'Eventos'],['carnet',ICO.carnet,'Mi carnet'],['cuenta',ICO.yo,'Mi perfil']] : ['dashboard','visitantes','personas','grupos','red','eventos','carnet','cuenta'].map(v => MENU.find(m => m.id === v)).filter(m => puede(...m.roles)).slice(0, 4).map(m => [m.id, m.ico, corto[m.id] || m.txt]);
   $('#navMovil').innerHTML = items.map(i => `<a data-v="${i[0]}" onclick="ir('${i[0]}')"><span>${i[1]}</span>${i[2]}</a>`).join('') +
     `<a onclick="menuMovil(true)"><span>${ICO.menu}</span>Más</a>`;
 }
@@ -224,7 +227,7 @@ function ir(v, arg){
   S.vista = v; S.arg = arg; menuMovil(false); destruirGraficos();
   document.querySelectorAll('#nav a, #navMovil a[data-v]').forEach(a => a.classList.toggle('activo', a.dataset.v === v || (v==='ficha' && a.dataset.v==='personas')));
   $('#topAcc').innerHTML = ''; $('#vista').classList.add('entra');
-  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, nuevos:vNuevos, carnet:vCarnet, devocional:vDevocional, conocenos:vConocenos, grupos:vGrupos, equipo:vEquipo, red:vRed, ruta:vRuta }[v];
+  const r = { dashboard:vDashboard, personas:vPersonas, ficha:vFicha, asistencia:vAsistencia, iglesias:vIglesias, usuarios:vUsuarios, config:vConfig, seguridad:vSeguridad, cuenta:vCuenta, eventos:vEventos, visitantes:vVisitantes, nuevos:vNuevos, carnet:vCarnet, devocional:vDevocional, conocenos:vConocenos, grupos:vGrupos, equipo:vEquipo, red:vRed, ruta:vRuta }[v];
   r(arg);
   window.scrollTo(0,0);
 }
@@ -260,7 +263,7 @@ let F_DASH = {};
 async function vDashboard(){
   titulo('Estadísticas');
   const filt = filtrosRed('ds', F_DASH, 'cambiarDash()', puede('ADMIN','DIRECCION','OBRERO_RED'));
-  $('#vista').innerHTML = (esRol('ADMIN') && S.u.base < 8 ? `<div class="aviso card-cab"><span>Falta un paso para activar los perfiles nuevos: actualizar la base de datos.</span><button class="btn sm" onclick="ir('equipo')">Ver cómo</button></div>` : '') + (filt ? `<div class="filtros plegable">${filt}</div>` : '') + '<div id="dashCont"><div class="vacio carga" role="status">Cargando…</div></div>';
+  $('#vista').innerHTML = (esRol('ADMIN') && S.u.base < BASE ? `<div class="aviso card-cab"><span>Falta un paso para activar lo nuevo de la app: actualizar la base de datos.</span><button class="btn sm" onclick="ir('equipo')">Ver cómo</button></div>` : '') + (filt ? `<div class="filtros plegable">${filt}</div>` : '') + '<div id="dashCont"><div class="vacio carga" role="status">Cargando…</div></div>';
   traerGraficos().catch(() => {});
   try { pintarDash(await api('estadisticas', F_DASH)); } catch(e){ fallaVista(e, '#dashCont'); }
 }
@@ -353,7 +356,7 @@ async function vPersonas(){
       ${filtrosRed('fp', f, 'aplicarFiltros()', esRol('ADMIN'))}
       ${campo('Pilar', `<select id="fpPilar" onchange="aplicarFiltros()">${opts(pilaresAct(), f.pilarId, 'Todos')}</select>`)}
       ${campo('Etapa actual', `<select id="fpEtapa" onchange="aplicarFiltros()"><option value="">Todas</option><option value="__sin" ${f.sinIniciar?'selected':''}>Sin iniciar</option>${optsEtapas(f.etapaId)}</select>`)}
-      ${campo('Estatus', `<select id="fpPerfil" onchange="aplicarFiltros()">${opts(S.cfg.perfiles.filter(act), f.perfilId, 'Todos')}</select>`)}
+      ${campo('Estatus', `<select id="fpPerfil" onchange="aplicarFiltros()">${opts(S.cfg.perfiles.filter(p => act(p) && (p.etapaRequeridaId || p.criterio === 'iglesia')), f.perfilId, 'Todos')}</select>`)}
       ${campo('Estado', `<select id="fpEstado" onchange="aplicarFiltros()"><option value="">Todos</option>${['Activo','Inactivo'].map(x=>`<option ${f.estado===x?'selected':''}>${x}</option>`).join('')}</select>`)}
     </div>
     <div class="card" style="padding:0"><div id="listaP"><div class="vacio carga" role="status">Cargando…</div></div></div>`;
@@ -659,12 +662,12 @@ async function vUsuarios(){
   try {
     USUARIOS = await api('listarUsuarios');
     if (S.vista !== 'usuarios') return;
-    $('#vista').innerHTML = `<p class="mu" style="margin-top:0">${esRol('ADMIN','PASTOR') ? 'Aquí cambias claves y datos de las cuentas. Los perfiles se dan en <a onclick="ir(\'equipo\')">Equipo</a>.' : 'Quien pierde el acceso no puede entrar a la app. Sus datos se conservan y puedes devolvérselo.'}</p>
+    $('#vista').innerHTML = `<p class="mu" style="margin-top:0">${esRol('ADMIN','PASTOR') ? 'Toca Editar para darle a alguien su perfil y su iglesia, cambiarle la clave o corregir sus datos.' : 'Quien pierde el acceso no puede entrar a la app. Sus datos se conservan y puedes devolvérselo.'}</p>
       ${campo('Buscar', `<input id="usBus" placeholder="Nombre, usuario, iglesia o perfil" autocomplete="off" value="${esc(F_USU)}" oninput="pintarUsuarios()">`)}<div class="card" style="padding:0" id="usLista"></div>`;
     pintarUsuarios();
   } catch(e){ fallaVista(e); }
 }
-const perfilDe = u => [...(u.rol === 'MIEMBRO' ? [] : [u.rol === 'PASTOR' && u.sexo === 'Femenino' ? 'Pastora' : ROL_TXT[u.rol] || u.rol]), ...textoCargos(u.cargos), ...(u.lidera ? ['Líder de grupo'] : []), ...(u.colabora ? ['Colaborador de grupo'] : [])].join(', ') || (u.iglesiaId ? 'Miembro' : 'Visitante');
+const perfilDe = u => [...(u.rol === 'MIEMBRO' ? [] : [u.rol === 'PASTOR' && u.sexo === 'Femenino' ? 'Pastora' : ROL_TXT[u.rol] || u.rol]), ...textoCargos(u.cargos), ...(u.lidera ? ['Líder de grupo'] : []), ...(u.colabora ? ['Colaborador de grupo'] : [])].join(', ') || (u.visitante ? 'Visitante' : 'Miembro');
 // Igual que en la base: nadie le quita el acceso a quien está a su altura o más arriba
 const alturaDe = u => u.rol === 'ADMIN' ? (u.principal ? 1 : 2) : (u.cargos || []).some(c => c.cargo === 'OBISPO') ? 3 : (u.cargos || []).some(c => c.cargo === 'COORDINADOR') ? 4 : 5;
 function pintarUsuarios(){
@@ -679,38 +682,102 @@ async function cambiarAcceso(btn, id, activo){
   if (!activo && !confirm(`¿Quitarle el acceso a ${x.nombre}? No podrá entrar a la app hasta que se lo devuelvas.`)) return;
   await conBoton(btn, async () => { await api('cambiarAcceso', { id, activo }); x.activo = activo; toast(activo ? 'Acceso devuelto' : 'Acceso quitado', 'ok'); pintarUsuarios(); });
 }
+/* ---------- el perfil y la iglesia de una cuenta ---------- */
+// Cada perfil es un texto: el cargo y, si hace falta, su pilar o si es pastor o pastora
+const textoPerfil = v => { const [c, x] = v.split(':'); return c === 'PASTOR' ? (x === 'Femenino' ? 'Pastora' : 'Pastor') : c === 'ADMIN' ? 'Administrador' : c === 'DEVOCIONAL' ? 'Escribe los devocionales' : textoCargos([{ cargo:c, pilarId:x }])[0]; };
+const perfilesDe = u => [...(u.rol === 'PASTOR' ? ['PASTOR:' + (u.sexo || '')] : u.rol === 'ADMIN' ? ['ADMIN'] : []), ...(u.cargos || []).map(c => c.cargo + (c.pilarId ? ':' + c.pilarId : ''))];
+const nivelDe = v => /^(ADMIN|OBISPO|COORDINADOR)/.test(v) ? 'red' : /^PASTOR/.test(v) ? 'pastor' : /^(OBRERO_LOCAL|COLABORADOR|CONSOLIDADOR)/.test(v) ? 'local' : '';
+function comoPerfil(l){
+  const p = l.find(v => /^PASTOR/.test(v)) || '';
+  return { rol: l.includes('ADMIN') ? 'ADMIN' : p ? 'PASTOR' : 'MIEMBRO', sexo: p.split(':')[1] || '', cargos: l.filter(v => v && !/^(ADMIN|PASTOR|MIEMBRO)/.test(v)).map(v => ({ cargo:v.split(':')[0], pilarId:v.split(':')[1] || '' })) };
+}
+// Solo los que puede dar quien está conectado. "otros" son los elegidos en las demás casillas
+function opcionesPerfil(sel, otros, soloIglesia){
+  const admin = esRol('ADMIN'), op = v => (otros || []).includes(v) && v !== sel ? '' : `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(textoPerfil(v))}</option>`,
+    por = c => conEtapas().map(p => op(c + ':' + p.id)).join(''), gr = (t, h) => h ? `<optgroup label="${t}">${h}</optgroup>` : '';
+  const igl = (admin ? op('PASTOR:Masculino') + op('PASTOR:Femenino') : '') + op('CONSOLIDADOR') + por('OBRERO_LOCAL') + por('COLABORADOR');
+  const red = admin && !soloIglesia ? op('OBISPO') + op('COORDINADOR') + por('OBRERO_RED') + op('DEVOCIONAL') + op('ADMIN') : '';
+  // Uno que ya tiene y que aquí no se puede dar, para no quitárselo sin querer
+  return (sel && sel !== 'MIEMBRO' && !(igl + red).includes(`value="${esc(sel)}"`) ? op(sel) : '') + gr('En su iglesia', igl) + gr('En toda la red', red);
+}
+let PF = null; // { l: perfiles elegidos, ig: su iglesia, de: la que tenía, visita: todavía es visitante }
+function pintarPerfil(){
+  const red = PF.l.some(v => nivelDe(v) === 'red'), admin = esRol('ADMIN'), igs = iglesiasAct(), mia = iglesia(PF.ig);
+  const casilla = (v, i) => campo(i ? 'También es' : 'Perfil', `<select onchange="cambiarPerfil(${i}, this.value)">${i ? '<option value="">Nada más</option>' : PF.visita ? `${!PF.ig || PF.ig === PF.de ? '<option value="">Visitante</option>' : ''}<option value="MIEMBRO" ${v === 'MIEMBRO' ? 'selected' : ''}>Miembro</option>` : '<option value="">Miembro</option>'}${opcionesPerfil(v, PF.l)}</select>`);
+  const nota = red ? 'Es de toda la red: no depende de una iglesia.' : PF.visita && !PF.l[0] ? (PF.ig ? `Pidió ser parte de ${esc((mia || {}).nombre || 'una iglesia')}. Elige su perfil para aceptarlo.` : 'Todavía no ha elegido iglesia. Puedes elegirla tú.')
+    : !PF.ig && !PF.l[0] ? 'Sin iglesia queda como visitante.' : '';
+  $('#uPerfil').innerHTML = `<div class="rejilla">${red ? '' : campo('Iglesia', admin ? `<select id="uIg" onchange="cambiarIglesiaU(this.value)">${opts(mia && !igs.includes(mia) ? [mia, ...igs] : igs, PF.ig, 'Sin iglesia')}</select>` : `<input value="${esc((mia || {}).nombre || '')}" disabled>`)}${PF.l.map(casilla).join('')}</div>
+    ${nota ? `<p class="mu" style="margin:-4px 0 10px">${nota}</p>` : ''}${PF.l[PF.l.length - 1] && PF.l[0] !== 'MIEMBRO' ? '<button type="button" class="enlace" onclick="PF.l.push(\'\');pintarPerfil()">+ Darle otro perfil más</button>' : ''}`;
+}
+function cambiarPerfil(i, v){
+  const n = nivelDe(v);
+  PF.l[i] = v;
+  // El pastor ya hace todo lo de su iglesia, y quien dirige la red no es de una sola
+  PF.l = PF.l.filter((x, j) => x && PF.l.indexOf(x) === j && (x === v || !n || (x !== 'MIEMBRO' && (!nivelDe(x) || (nivelDe(x) === n && n !== 'pastor')))));
+  if (!PF.l.length) PF.l = [''];
+  pintarPerfil();
+}
+function cambiarIglesiaU(ig){
+  PF.ig = ig;
+  // Ponerle iglesia a un visitante es aceptarlo, y quitársela es dejarlo como visitante
+  if (PF.visita && ig && !PF.l[0]) PF.l[0] = 'MIEMBRO'; else if (!ig && PF.l[0] === 'MIEMBRO') PF.l[0] = '';
+  pintarPerfil(); if ($('#uPer')) cargarPersonasU();
+}
+// Lo que hay que confirmar antes de guardar
+function avisoPerfil(x){
+  const era = perfilesDe(x), nuevos = PF.l.filter(v => v && !era.includes(v)), de = iglesia(x.iglesiaId), a = iglesia(PF.ig);
+  return nuevos.includes('ADMIN') ? `${x.nombre} podrá ver y cambiar todo en la red.` : nuevos.some(v => nivelDe(v) === 'red') ? `${x.nombre} podrá quitar accesos y cambiar la ruta de toda la red.`
+    : era.includes('ADMIN') && !PF.l.includes('ADMIN') ? `${x.nombre} dejará de ser administrador.`
+    : de && !x.visitante && !PF.l.some(v => nivelDe(v) === 'red') && PF.ig !== x.iglesiaId ? (a ? `${x.nombre} pasará de ${de.nombre} a ${a.nombre}.` : `${x.nombre} saldrá de ${de.nombre} y quedará como visitante.`) : '';
+}
+
 function formUsuario(id){
-  const admin = esRol('ADMIN'), x = USUARIOS.find(u=>u.id===id) || { rol: admin ? 'PASTOR' : 'MIEMBRO', activo:true, iglesiaId:S.u.iglesiaId||'' };
-  abrirModal(id?'Editar cuenta':'Nueva cuenta', `<form id="fU" onsubmit="return false">
-  ${id ? `<p class="mu" style="margin-top:0">Perfil: ${esc(perfilDe(x))}. Se cambia en <a onclick="cerrarModal();ir('equipo')">Equipo</a>.</p>` : '<p class="mu" style="margin-top:0">Lo más fácil es que cada persona cree su propia cuenta desde la app. Usa esto si no puede hacerlo.</p>'}<div class="rejilla">
-    ${campo('Nombre completo *', `<input name="nombre" value="${esc(x.nombre)}">`)}
-    ${campo('Usuario *', `<input name="usuario" value="${esc(x.usuario)}" autocapitalize="off" placeholder="ej: maria.perez">`)}
-    ${admin && !id ? campo('Perfil', `<select name="rol" id="uRol" onchange="ajustarRol()">${ROLES_ASIGNAR.map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_TXT[r]}</option>`).join('')}</select>`) : `<input type="hidden" name="rol" id="uRol" value="${esc(x.rol)}">`}
-    ${admin && x.rol === 'SUPERVISOR' ? `<input type="hidden" name="zonaId" value="${esc(x.zonaId)}">` : ''}
-    ${admin ? campo('Iglesia', `<select name="iglesiaId" id="uIg" onchange="cargarPersonasU()">${opts(iglesiasAct(), x.iglesiaId, 'Selecciona…')}</select>`) : `<input type="hidden" name="iglesiaId" id="uIg" value="${esc(S.u.iglesiaId)}">`}
-    ${campo('Su ficha de persona', `<select name="personaId" id="uPer"><option value="">Cargando…</option></select>`)}
-    ${campo(id?'Nueva clave (déjala vacía para no cambiarla)':'Clave inicial *', `<input name="clave" type="text" autocomplete="off" placeholder="mínimo 8, con letras y números">`)}
+  const igs = iglesiasAct(), yo = id === S.u.id, x = USUARIOS.find(u => u.id === id) || { rol:'MIEMBRO', activo:true, cargos:[], iglesiaId:S.u.iglesiaId || (igs.length === 1 ? igs[0].id : '') };
+  const l = perfilesDe(x); PF = { l: l.length ? l : [''], ig: x.iglesiaId || '', de: x.iglesiaId || '', visita: !!x.visitante }; PF.antes = JSON.stringify([PF.l, PF.ig]);
+  abrirModal(id ? 'Editar cuenta' : 'Nueva cuenta', `<form id="fU" onsubmit="return false">
+  ${id ? '' : '<p class="mu" style="margin-top:0">Lo más fácil es que cada persona cree su propia cuenta desde la app. Usa esto si no puede hacerlo.</p>'}
+  ${yo ? `<p class="mu" style="margin-top:0">Perfil: ${esc(perfilDe(x))}. El tuyo ${S.u.rol === 'ADMIN' ? 'lo cambia otro administrador' : 'lo cambia el administrador'}.</p>` : '<div id="uPerfil" class="u-perfil"></div>'}
+  <div class="rejilla">
+    ${id ? campo('Nombre completo *', `<input name="nombre" value="${esc(x.nombre)}">`) : campo('Nombres *', '<input name="nombres" maxlength="80">') + campo('Apellidos', '<input name="apellidos" maxlength="80">')}
+    ${campo('Usuario *', `<input name="usuario" value="${esc(x.usuario)}" autocapitalize="off" autocomplete="off" placeholder="ej: maria.perez">`)}
+    ${campo(id ? 'Nueva clave (déjala vacía para no cambiarla)' : 'Clave inicial *', `<input name="clave" type="text" autocomplete="off" placeholder="mínimo 8, con letras y números">`)}
+    ${!id || (!x.personaId && !yo) ? campo(id ? 'Su ficha de persona' : '¿Ya está en Discípulos?', `<select name="personaId" id="uPer"><option value="">Cargando…</option></select>`) : ''}
   </div>
-  ${admin && id ? `<label class="check"><input type="checkbox" id="uDevo" ${(x.cargos||[]).some(c=>c.cargo==='DEVOCIONAL')?'checked':''}> También puede escribir los devocionales</label>` : ''}
-  <label class="check"><input type="checkbox" name="activo" ${x.activo?'checked':''}> Puede entrar a la app</label>
-  <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarUsuario(this,'${id||''}')">Guardar</button></div></form>`);
-  S._uPer = x.personaId || '';
-  ajustarRol();
+  ${yo ? '' : `<label class="check"><input type="checkbox" name="activo" ${x.activo ? 'checked' : ''}> Puede entrar a la app</label>`}
+  <div class="modal-pie"><button class="btn" onclick="cerrarModal()">Cancelar</button><button class="btn pri" onclick="guardarUsuario(this,'${id || ''}')">Guardar</button></div></form>`);
+  if (!yo) pintarPerfil();
+  if ($('#uPer')) cargarPersonasU();
 }
-function ajustarRol(){
-  const r = $('#uRol').value, i = $('#uIg');
-  if (i && i.tagName==='SELECT') i.closest('.campo').style.display = ['PASTOR','LIDER','MIEMBRO'].includes(r) ? '' : 'none';
-  cargarPersonasU();
-}
+// Las personas de esa iglesia que todavía no tienen cuenta
 async function cargarPersonasU(){
-  const sel = $('#uPer'), ig = $('#uIg').value, r = $('#uRol').value;
-  if (!['PASTOR','LIDER','MIEMBRO'].includes(r) || !ig){ sel.innerHTML = '<option value="">No aplica</option>'; return; }
-  try { const ops = await api('opcionesPersonas', { iglesiaId: ig }); sel.innerHTML = opts(ops, S._uPer, 'Sin vincular'); } catch(e){ err(e); }
+  const sel = $('#uPer'), ig = PF.ig, nadie = $('#fU [name=nombres]') ? 'No, es alguien nuevo' : 'Sin vincular';
+  if (!ig) return void (sel.innerHTML = `<option value="">${nadie}</option>`);
+  try { const con = new Set(USUARIOS.map(u => u.personaId)), ops = await api('opcionesPersonas', { iglesiaId:ig }); if (PF.ig === ig) sel.innerHTML = opts(ops.filter(p => !con.has(p.id)), '', nadie); } catch(e){ err(e); }
 }
 async function guardarUsuario(btn, id){
-  const d = leerForm('fU'); d.id = id || ''; const xu = USUARIOS.find(u=>u.id===id);
-  if ($('#uDevo')) d.cargos = [...((xu && xu.cargos) || []).filter(c=>c.cargo!=='DEVOCIONAL'), ...($('#uDevo').checked ? [{cargo:'DEVOCIONAL'}] : [])];
-  await conBoton(btn, async () => { USUARIOS = await api('guardarUsuario', d); cerrarModal(); toast('Cuenta guardada','ok'); vUsuarios(); });
+  const d = leerForm('fU'), x = USUARIOS.find(u => u.id === id), toca = id !== S.u.id && JSON.stringify([PF.l, PF.ig]) !== PF.antes;
+  if (!PF.ig && PF.l.some(v => v === 'MIEMBRO' || ['pastor','local'].includes(nivelDe(v)))) return toast('Elige su iglesia', 'err');
+  const aviso = toca && x ? avisoPerfil(x) : '';
+  if (aviso && !confirm(aviso + ' ¿Continuar?')) return;
+  await conBoton(btn, async () => {
+    if (!x) await crearCuenta(d);
+    else {
+      // La clave y los datos van por su lado: si no cambiaron, no hay que esperarlos
+      if (d.clave || d.personaId || d.nombre.trim() !== x.nombre || d.usuario.trim().toLowerCase() !== x.usuario || (d.activo !== undefined && d.activo !== x.activo))
+        await api('guardarUsuario', { id, nombre:d.nombre, usuario:d.usuario, clave:d.clave, activo: d.activo === undefined ? x.activo : d.activo, rol:x.rol, iglesiaId:x.iglesiaId, zonaId:x.zonaId, personaId:d.personaId || x.personaId });
+      if (toca) await api('darPerfil', Object.assign({ id, iglesiaId:PF.ig }, comoPerfil(PF.l)));
+    }
+    cerrarModal(); toast('Cuenta guardada', 'ok'); refrescarAvisos(); vUsuarios();
+  });
+}
+async function crearCuenta(d){
+  if (!d.nombres.trim()) throw new Error('El nombre es obligatorio');
+  if (!d.clave) throw new Error('Asigna una clave inicial');
+  // Si el intento anterior falló por el usuario o la clave, se sigue con la misma ficha
+  const personaId = d.personaId || PF.ficha || (PF.ficha = await api('fichaParaCuenta', { nombres:d.nombres, apellidos:d.apellidos, iglesiaId:PF.ig }));
+  const l = await api('guardarUsuario', { nombre:(d.nombres + ' ' + d.apellidos).trim(), usuario:d.usuario, clave:d.clave, activo:d.activo, rol:'MIEMBRO', personaId });
+  const u = l.find(y => y.usuario === d.usuario.trim().toLowerCase());
+  if (u && (PF.l[0] || (u.iglesiaId || '') !== PF.ig)) await api('darPerfil', Object.assign({ id:u.id, iglesiaId:PF.ig }, comoPerfil(PF.l)));
 }
 
 /* =========================================================
@@ -721,7 +788,7 @@ function vConfig(){
   titulo('Acomodar la ruta');
   const pils = S.cfg.pilares.slice().sort(porOrden);
   const perfiles = S.cfg.perfiles.slice().sort(porOrden);
-  const reglaTxt = pf => { if (pf.criterio === 'iglesia') return 'Al elegir su iglesia'; if (!pf.etapaRequeridaId) return 'Al crear su cuenta'; const e = etapa(pf.etapaRequeridaId), p = e ? pilar(e.pilarId) : null; return (pf.criterio==='inicia'?'Al iniciar ':'Al completar ') + (e ? (p?p.nombre+' · ':'')+e.nombre : '(etapa eliminada)'); };
+  const reglaTxt = pf => { if (pf.criterio === 'iglesia') return 'Cuando su iglesia lo acepta'; if (!pf.etapaRequeridaId) return 'Al crear su cuenta'; const e = etapa(pf.etapaRequeridaId), p = e ? pilar(e.pilarId) : null; return (pf.criterio==='inicia'?'Al iniciar ':'Al completar ') + (e ? (p?p.nombre+' · ':'')+e.nombre : '(etapa eliminada)'); };
   $('#vista').innerHTML = `
     <div class="card"><div class="card-cab"><h3>Pilares y etapas de la ruta</h3><button class="btn pri sm" onclick="formPilar()">+ Pilar</button></div>
       <p class="mu" style="margin-top:0">El orden de los pilares y de sus etapas define la ruta. La etapa actual de cada discípulo se calcula sola con lo que va completando.</p>
@@ -734,7 +801,7 @@ function vConfig(){
     </div>
     <div class="card"><div class="card-cab"><h3>Estatus del carnet</h3><div class="ev-acc" style="margin:0"><button class="btn sm" onclick="recalcular(this)">Recalcular</button><button class="btn pri sm" onclick="formPerfil()">+ Estatus</button></div></div>
       <p class="mu" style="margin-top:0">Es lo que dice el carnet. Cada persona recibe solo el estatus de <b>mayor orden</b> que haya alcanzado.</p>
-      ${perfiles.length ? `<div class="tabla"><table><thead><tr><th>Orden</th><th>Estatus</th><th>Se obtiene</th><th>Estado</th><th></th></tr></thead><tbody>${perfiles.map(pf=>`<tr style="${act(pf)?'':'opacity:.55'}"><td>${pf.orden}</td><td><span class="badge" style="--c:${esc(pf.color)}">${esc(pf.nombre)}</span><div class="mu" style="font-size:12px">${esc(pf.descripcion)}</div></td><td>${esc(reglaTxt(pf))}</td><td>${act(pf)?'Activo':'Inactivo'}</td><td style="text-align:right"><button class="btn sm" onclick="formPerfil('${pf.id}')">Editar</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="vacio">Aún no hay estatus. Ejemplo: “Visitante” al crear su cuenta y “Miembro” al elegir su iglesia.</div>'}
+      ${perfiles.length ? `<div class="tabla"><table><thead><tr><th>Orden</th><th>Estatus</th><th>Se obtiene</th><th>Estado</th><th></th></tr></thead><tbody>${perfiles.map(pf=>`<tr style="${act(pf)?'':'opacity:.55'}"><td>${pf.orden}</td><td><span class="badge" style="--c:${esc(pf.color)}">${esc(pf.nombre)}</span><div class="mu" style="font-size:12px">${esc(pf.descripcion)}</div></td><td>${esc(reglaTxt(pf))}</td><td>${act(pf)?'Activo':'Inactivo'}</td><td style="text-align:right"><button class="btn sm" onclick="formPerfil('${pf.id}')">Editar</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="vacio">Aún no hay estatus. Ejemplo: “Visitante” al crear su cuenta y “Miembro” cuando su iglesia lo acepta.</div>'}
     </div>
     <div class="card"><div class="card-cab"><h3>Hitos espirituales</h3><button class="btn pri sm" onclick="formHito()">+ Hito</button></div>
       ${S.cfg.hitos.slice().sort(porOrden).map(h=>`<div class="lista-item" style="${act(h)?'':'opacity:.55'}"><b>${h.orden}. ${esc(h.nombre)}</b><button class="btn sm" onclick="formHito('${h.id}')">Editar</button></div>`).join('')}
@@ -764,7 +831,7 @@ function formPerfil(id){
   abrirModal(id?'Editar estatus':'Nuevo estatus', `<form id="fPf" onsubmit="return false"><div class="rejilla">
     ${campo('Nombre *', `<input name="nombre" value="${esc(p.nombre)}">`)}${campo('Orden (mayor = más avanzado)', `<input type="number" name="orden" value="${esc(p.orden)}">`)}
     ${campo('Etapa que lo otorga', `<select name="etapaRequeridaId">${optsEtapas(p.etapaRequeridaId, 'Ninguna')}</select>`)}
-    ${campo('Se obtiene al', `<select name="criterio"><option value="completa" ${p.criterio!=='inicia'?'selected':''}>Completar la etapa</option><option value="inicia" ${p.criterio==='inicia'?'selected':''}>Iniciar la etapa</option>${S.u.base >= 8 ? `<option value="iglesia" ${p.criterio==='iglesia'?'selected':''}>Elegir su iglesia</option>` : ''}</select>`)}
+    ${campo('Se obtiene al', `<select name="criterio"><option value="completa" ${p.criterio!=='inicia'?'selected':''}>Completar la etapa</option><option value="inicia" ${p.criterio==='inicia'?'selected':''}>Iniciar la etapa</option>${S.u.base >= 8 ? `<option value="iglesia" ${p.criterio==='iglesia'?'selected':''}>Ser aceptado en su iglesia</option>` : ''}</select>`)}
     ${campo('Color', `<input type="color" name="color" value="${esc(p.color)}">`)}${campo('Descripción', `<input name="descripcion" value="${esc(p.descripcion)}">`)}</div>
     <label class="check"><input type="checkbox" name="activo" ${act(p)?'checked':''}> Activo</label>${pieCfg('guardarPerfil','fPf',id)}</form>`);
 }

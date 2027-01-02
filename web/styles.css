@@ -64,7 +64,7 @@ a:hover{text-decoration:underline}
 .lg-izq{text-align:left;margin:0 0 14px!important;line-height:1.45}
 .lg-conoce{width:100%;margin-top:18px}
 #btnInstalar{width:100%;margin-top:12px}
-.lg-equipo{border:0;border-radius:18px;padding:14px 16px;margin:0 0 16px;text-align:left;background:var(--hueco);box-shadow:var(--hunde)}
+.lg-equipo,.u-perfil{border:0;border-radius:18px;padding:14px 16px;margin:0 0 16px;text-align:left;background:var(--hueco);box-shadow:var(--hunde)}
 .lg-equipo legend{float:left;width:100%;padding:0;font-weight:700;line-height:1.35}
 .lg-si{clear:both;display:flex;gap:26px}.lg-si .check{padding:8px 0}.lg-equipo .campo{margin:10px 0 0}.lg-equipo .mu{font-size:14px;line-height:1.4}
 .sin-correo .solo-correo{display:none}
@@ -183,7 +183,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .filtros .btn{flex:0;margin-bottom:16px}
 .btn-filtros{display:none}
 .check{display:flex;gap:12px;align-items:center;cursor:pointer}
-.fila-ig{display:flex;gap:10px}.fila-ig select{flex:1;min-width:0}
+.fila-ig{display:flex;gap:10px}.fila-ig select{flex:1;min-width:0}.pregunta .fila-ig{flex-wrap:wrap}.pregunta .fila-ig select{flex:3 1 220px}.pregunta .fila-ig .btn{flex:1 0 auto}
 .cargos{border:0;border-radius:18px;padding:12px 16px 16px;margin:0 0 14px;background:var(--hueco);box-shadow:var(--hunde)}.cargos legend{float:left;width:100%;font-weight:700;padding:0 0 4px}.cargos legend+*{clear:both}.cargos p{margin:0 0 8px}.cargos b{display:block;margin:12px 0 4px;font-size:14px}.cargos .check{padding:6px 0}
 
 /* ===== Estadísticas ===== */

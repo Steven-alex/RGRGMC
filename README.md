@@ -10,25 +10,26 @@ y estadísticas de crecimiento.
 
 | Perfil | Qué ve y qué hace |
 |---|---|
-| Administrador | Todo. Recibe el aviso de quien dice ser del equipo principal y da los perfiles de obispo, coordinador, pilar de red y pastor |
+| Administrador | Todo. En **Cuentas y accesos** da a cada cuenta su iglesia y su perfil. Recibe el aviso de quien dice ser del equipo principal |
 | Obispo y coordinadores | Estadísticas de toda la red y de cada iglesia (números, sin fichas de personas), devocionales, eventos, la ruta y Conócenos; quitan y devuelven accesos |
 | Pilar de red | Estadísticas e información de las iglesias, sin cambiar nada |
-| Pastor y pastora | Todo lo de su iglesia; nombran a su equipo. Uno y una por iglesia |
-| Pilar de la iglesia | Todas las personas de su iglesia y sus estadísticas; asigna consolidador y líder de grupo |
+| Pastor y pastora | Todo lo de su iglesia; aceptan a los visitantes y nombran a su equipo. Uno y una por iglesia |
+| Pilar de la iglesia | Todas las personas de su iglesia y sus estadísticas; acepta visitantes, asigna consolidador y líder de grupo |
 | Colaborador de pilar | Lo mismo que su pilar, pero solo pasa asistencia |
-| Consolidador | Solo a quienes le asignan; marca Ganar y Mi primer paso |
+| Consolidador | Acepta a los visitantes de su iglesia y acompaña a quienes acepta o le asignan; marca Ganar y Mi primer paso |
 | Líder de grupo | Solo su grupo; marca Bautizo y Encuentro con fecha y hora |
 | Colaborador de grupo | Lo mismo que su líder, pero solo pasa asistencia |
-| Miembro | Ya eligió su iglesia: ve a su pastor, su avance, el devocional, los eventos y su carnet |
-| Visitante | Acaba de crear su cuenta: devocional, eventos, la ruta, Conócenos y su carnet |
+| Miembro | Su iglesia ya lo aceptó: ve a su pastor, su avance, el devocional, los eventos y su carnet |
+| Visitante | Creó su cuenta y su iglesia todavía no lo acepta: devocional, eventos, la ruta, Conócenos y su carnet |
 
 ## El camino de una persona
 
 1. Crea su cuenta y entra como **Visitante**. Si responde que es del equipo principal, al administrador le llega un aviso; hasta que confirme no tiene ningún acceso especial.
-2. En su perfil dice que quiere ser parte de la red y elige su iglesia: pasa a **Miembro**. Les avisa al pastor y a los pilares de esa iglesia.
-3. Un pilar de la iglesia le asigna consolidador, que marca **Ganar** y **Mi primer paso**.
-4. Un pilar de la iglesia le asigna líder de grupo: entra a su **Grupo de alcance**.
-5. El líder marca **Bautizo** y **Encuentro**. Se guarda la fecha y la hora del momento, y se pueden corregir.
+2. Lo primero que ve es a qué iglesia quiere pertenecer. Al elegirla les avisa al pastor, a los pilares y a los consolidadores de esa iglesia. Sigue como visitante y aparece solo en **Visitantes**.
+3. Uno de ellos lo acepta: pasa a **Miembro** y aparece en **Discípulos**. Si lo acepta un consolidador, él lo acompaña; el pastor, el pilar o el administrador eligen quién. El pastor y el administrador también pueden darle su perfil de una vez.
+4. Su consolidador marca **Ganar** y **Mi primer paso**.
+5. Un pilar de la iglesia le asigna líder de grupo: entra a su **Grupo de alcance**.
+6. El líder marca **Bautizo** y **Encuentro**. Se guarda la fecha y la hora del momento, y se pueden corregir.
 
 ## Estructura
 
@@ -37,8 +38,8 @@ web/                          → la app (lo que se publica)
   index.html  styles.css  app.js  datos.js  config.js  logo.png
 supabase/schema.sql           → tablas, seguridad, cálculo de etapa/estatus y ruta oficial
 supabase/02-seguridad.sql     → permisos estrictos y bitácora
-supabase/03 … 08              → lo que se fue agregando, cada archivo sobre el anterior
-supabase/actualizar.sql       → los archivos 03 al 08 en uno solo (lo genera unir.sh)
+supabase/03 … 09              → lo que se fue agregando, cada archivo sobre el anterior
+supabase/actualizar.sql       → los archivos 03 al 09 en uno solo (lo genera unir.sh)
 supabase/functions/admin-usuarios/index.ts → crea cuentas, cambia claves y envía avisos
 .github/workflows/pages.yml   → publica web/ en GitHub Pages en cada cambio
 ```
@@ -54,7 +55,7 @@ supabase/functions/admin-usuarios/index.ts → crea cuentas, cambia claves y env
 Se pueden repetir sin perder datos, siempre en ese orden. Si vuelves a ejecutar uno, ejecuta también los que siguen.
 
 Cuando la app necesita un código nuevo, el administrador lo ve en **Equipo**, con el botón para copiarlo.
-Si cambias alguno de los archivos 03 al 08, corre `sh supabase/unir.sh` para rehacer `actualizar.sql`.
+Si cambias alguno de los archivos 03 al 09, corre `sh supabase/unir.sh` para rehacer `actualizar.sql`.
 
 **Correo (opcional):** en **Edge Functions → Secrets** agrega `CORREO_USUARIO` (el Gmail de la red) y `CORREO_CLAVE`
 (su contraseña de aplicación) y pon `CORREO_ACTIVO: true` en `web/config.js`. La clave nunca se escribe en GitHub.
@@ -81,6 +82,7 @@ publica la app en `https://TU-USUARIO.github.io/NOMBRE-DEL-REPO/`.
 ### 6. Primer ingreso
 Abre la página: como no hay usuarios, te pedirá crear el **administrador de la red**. Luego, en **Equipo**, ve de arriba
 hacia abajo: obispo y coordinadores → pilares de red → iglesias → pastor y pastora. Cada pastor nombra a su equipo.
+Todo eso también se puede hacer cuenta por cuenta en **Cuentas y accesos → Editar**.
 
 ## La ruta y los estatus
 La ruta oficial ya viene cargada y se cambia en **Acomodar la ruta**, donde también se elige quién marca cada etapa:

@@ -72,10 +72,11 @@ async function vRuta(){
   cargando();
   const f = await api('miFicha').catch(() => null);
   if (S.vista !== 'ruta') return;
-  const camina = f && f.enRuta !== false && f.iglesiaId, hechos = {};
+  const camina = f && f.enRuta !== false && f.iglesiaId && f.atendida !== false, hechos = {};
   if (camina) (f.pasos || []).forEach(p => hechos[p.etapaId] = p);
   const cab = !f || f.enRuta === false || (S.u.pideEquipo && !f.iglesiaId) ? '' : !f.iglesiaId
     ? `<section class="card eq-sig"><div><b>Así crece una persona en la red</b><p>Tu camino empieza cuando eliges tu iglesia.</p></div><button class="btn pri" onclick="ir('cuenta')">Quiero ser parte</button></section>`
+    : f.atendida === false ? `<section class="card eq-sig"><div><b>Así crece una persona en la red</b><p>Tu camino empieza cuando te acepten en ${esc(f.iglesia)}. Ya les avisamos.</p></div></section>`
     : `<section class="card eq-sig"><div><span>Tu avance</span><b>${f.etapa ? 'Vas por ' + esc(f.etapa) : 'Ya eres miembro'}</b><p>${f.esperaGrupo ? 'Pronto te asignarán tu líder de grupo.' : f.lider ? 'Te acompaña ' + esc(f.lider) + '.' : (f.grupos || []).length && f.grupos[0].lider ? 'Tu líder de grupo es ' + esc(f.grupos[0].lider) + '.' : f.etapa ? '' : 'Pronto te asignarán quien te acompañe en tus primeros pasos.'}</p></div></section>`;
   $('#vista').innerHTML = `<div class="angosto">${cab}${pilaresAct().map(p => { const es = etapasDe(p.id);
     return `<section class="card rt"><h3><span class="punto" style="background:${esc(p.color)}"></span>${esc(p.nombre)}</h3>${p.descripcion ? `<p class="mu">${esc(p.descripcion)}</p>` : ''}
